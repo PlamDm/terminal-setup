@@ -16,12 +16,14 @@ PD_USE_EXISTING_MSYS2=0
 PD_MSYS2_READ_ONLY=0
 PD_MSYS2_ROOT_ARG=""
 PD_MSYS2_SEARCH_PATH_ARG=""
+PD_DEVTOOLS_ROOT_ARG=""
 PD_PREVIEW_OS=""
 PD_TEMP=""
 PD_PACKAGE_DIR=""
 PD_OFFLINE=0
 PD_DOWNLOAD_ONLY=0
 PD_RUSTIFIEDGIT_DEV=0
+PD_PROFILE="${PD_PROFILE:-}"
 PD_TOOLS_EXPLICIT=0
 PD_SELECTION_MODE="${PD_SELECTION_MODE:-all}"
 PD_SELECTED_TOOLS="${PD_SELECTED_TOOLS:-}"
@@ -37,7 +39,8 @@ pd_selected() {
     return
   fi
   if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ] && [ "$pd_id" = git ]; then return 0; fi
-  if [ "$PD_SELECTION_MODE" = explicit ] && [ "$pd_id" = git ]; then
+  if [ "$PD_SELECTION_MODE" = explicit ] && [ "$pd_id" = git ] &&
+      [ "$PD_PROFILE" != dt-shell ]; then
     case ",$PD_SELECTED_TOOLS," in *,"rustifiedgit",*) return 0 ;; esac
   fi
   [ "$PD_SELECTION_MODE" = explicit ] || return 0
@@ -58,6 +61,8 @@ By default, leaves profiles and persistent PATH unchanged. Source env-extra.sh.
   --offline            Never download; missing or corrupted packages fail explicitly.
   --download-only      Prepare a verified archive bundle without installing tools.
   --rustifiedgit-dev   Clone RustifiedGit and prepare its managed Rust/Git development tools.
+  --profile NAME       Select a preset install profile (Windows: dt-shell).
+  --devtools-root DIR  Select the d_t root for --profile dt-shell.
   --dry-run            Preview without downloads or filesystem changes.
   --only-codex         Install only the managed Codex CLI.
   --no-activate        Install without changing profiles or persistent PATH.
@@ -86,7 +91,7 @@ while [ "$#" -gt 0 ]; do
     --activate) PD_ACTIVATE=1; shift ;;
     --use-existing-msys2) PD_USE_EXISTING_MSYS2=1; shift ;;
     --msys2-read-only) PD_MSYS2_READ_ONLY=1; shift ;;
-    --root|--tools|--package-dir|--msys2-root|--msys2-search-path|--platform)
+    --root|--tools|--package-dir|--msys2-root|--msys2-search-path|--platform|--profile|--devtools-root)
       [ "$#" -ge 2 ] && [ -n "$2" ] || die "Missing value for $1."
       case "$1" in
         --root) PD_ROOT="$2"; PD_ROOT_EXPLICIT=1 ;;
@@ -95,6 +100,8 @@ while [ "$#" -gt 0 ]; do
         --msys2-root) PD_MSYS2_ROOT_ARG="$2" ;;
         --msys2-search-path) PD_MSYS2_SEARCH_PATH_ARG="$2" ;;
         --platform) PD_PREVIEW_OS="$2" ;;
+        --profile) PD_PROFILE="$2" ;;
+        --devtools-root) PD_DEVTOOLS_ROOT_ARG="$2" ;;
       esac
       shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -129,6 +136,23 @@ detect_os() {
 }
 PD_OS="${PD_PREVIEW_OS:-$(detect_os)}"
 case "$PD_OS" in macos|linux|windows) ;; *) die "Unknown platform: $PD_OS." ;; esac
+case "$PD_PROFILE" in
+  '') ;;
+  dt-shell)
+    [ "$PD_OS" = windows ] || die "--profile dt-shell is only available on Windows."
+    [ "$PD_INTERACTIVE" -ne 1 ] || die "Choose --profile dt-shell or --interactive, not both."
+    [ "$PD_ONLY_CODEX" -ne 1 ] || die "Choose --profile dt-shell or --only-codex, not both."
+    [ "$PD_RUSTIFIEDGIT_DEV" -ne 1 ] || die "--profile dt-shell cannot be combined with --rustifiedgit-dev."
+    [ "$PD_ACTIVATE" -ne 1 ] || die "--profile dt-shell uses its sourceable activation script instead of persistent PATH changes."
+    if [ "$PD_SELECTION_MODE" != explicit ]; then
+      PD_SELECTION_MODE=explicit
+      PD_SELECTED_TOOLS='yazi,fzf,btop,rustifiedgit'
+    fi
+    PD_MSYS2_READ_ONLY=1 ;;
+  *) die "Unknown profile: $PD_PROFILE. Supported profiles: dt-shell." ;;
+esac
+[ -z "$PD_DEVTOOLS_ROOT_ARG" ] || [ "$PD_PROFILE" = dt-shell ] ||
+  die "--devtools-root requires --profile dt-shell."
 case "$PD_ROOT" in
   /|*:*|*$'\n'*|*$'\r'*) die "Choose a dedicated playground directory." ;;
   "$HOME") [ "$PD_OS" = windows ] || die "Choose a dedicated playground directory." ;;
@@ -148,7 +172,7 @@ fi
 if [ "$PD_MSYS2_READ_ONLY" -eq 1 ] && [ "$PD_OS" != windows ]; then
   die "--msys2-read-only is only available on Windows."
 fi
-if [ "$PD_DOWNLOAD_ONLY" -eq 1 ] && pd_selected rustifiedgit; then
+if [ "$PD_DOWNLOAD_ONLY" -eq 1 ] && [ "$PD_OS" != windows ] && pd_selected rustifiedgit; then
   die "RustifiedGit tracks moving origin/main and cannot be captured in a locked download-only bundle; select other tools or install it online."
 fi
 
@@ -167,7 +191,12 @@ if [ "$PD_DRY_RUN" -eq 1 ]; then
   fi
   if [ "$PD_OS" = windows ]; then
     log "Windows downloads use native HTTPS trust and pinned package hashes."
-    log "The default MSYS2 runtime and all managed configuration stay under the root."
+    if [ "$PD_PROFILE" = dt-shell ]; then
+      log 'The d_t profile reuses its existing MSYS2 read-only; no d_t startup files are modified.'
+      log "Source $PD_ROOT/activate-dt.sh from d_t Bash after installation."
+    else
+      log "The default MSYS2 runtime and all managed configuration stay under the root."
+    fi
     if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then
       log "Read-only reuse fails explicitly for selected tools missing from the existing MSYS2 runtime."
     fi
@@ -175,7 +204,8 @@ if [ "$PD_DRY_RUN" -eq 1 ]; then
     log "Unix packages and dependencies use pinned hashes under $PD_ROOT/install/conda."
   fi
   if pd_selected rustifiedgit; then
-    log "RustifiedGit is cloned under $PD_ROOT/src/RustifiedGit and built from the latest origin/main commit."
+    if [ "$PD_OS" = windows ]; then log 'RustifiedGit uses the pinned prebuilt Windows release.'
+    else log "RustifiedGit is cloned under $PD_ROOT/src/RustifiedGit and built from the latest origin/main commit."; fi
   fi
   if [ "$PD_ONLY_CODEX" -eq 1 ] || pd_selected codex; then
     log "Codex configuration and state stay under $PD_ROOT/config/codex."
@@ -189,6 +219,9 @@ if [ "$PD_DRY_RUN" -eq 1 ]; then
   else
     log "Leave profiles and persistent PATH unchanged."
   fi
+  if [ "$PD_PROFILE" = dt-shell ]; then
+    log "Reuse d_t MSYS2 read-only; source $PD_ROOT/activate-dt.sh from d_t Bash after installation."
+  fi
   exit 0
 fi
 
@@ -197,6 +230,8 @@ if [ "$PD_OS" = windows ] && { [ "${PD_MSYS2_READY:-}" != 1 ] || [ "$PD_INTERACT
   pd_windows_args=()
   if [ "$PD_ONLY_CODEX" -eq 1 ]; then pd_windows_args+=(-OnlyCodex); fi
   if [ "$PD_INTERACTIVE" -eq 1 ]; then pd_windows_args+=(-Interactive); fi
+  if [ "$PD_PROFILE" = dt-shell ]; then pd_windows_args+=(-Profile dt-shell); fi
+  if [ -n "$PD_DEVTOOLS_ROOT_ARG" ]; then pd_windows_args+=(-DevToolsRoot "$(cygpath -w "$PD_DEVTOOLS_ROOT_ARG")"); fi
   if [ "$PD_ACTIVATE" -eq 1 ]; then pd_windows_args+=(-Activate); else pd_windows_args+=(-NoActivate); fi
   if [ "$PD_USE_EXISTING_MSYS2" -eq 1 ]; then pd_windows_args+=(-UseExistingMsys2); fi
   if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then pd_windows_args+=(-Msys2ReadOnly); fi
@@ -298,9 +333,35 @@ install_windows_tools() {
   else
     [ "${PD_MSYS2_PACKAGES_READY:-0}" = 1 ] || die "Use install.ps1 to prepare hash-locked MSYS2 dependencies."
   fi
-  export PATH="/ucrt64/bin:/usr/bin:$PATH"
-  PD_TOOL_BIN="${PD_MSYS2_ROOT%/}/ucrt64/bin"
-  PD_WEZTERM=""; PD_BTOP=""; PD_COPILOT=""; PD_CODE=""; PD_NOTEPAD=""; PD_PWSH=""
+  if [ -d "${PD_MSYS2_ROOT%/}/ucrt64/bin" ]; then
+    PD_TOOL_BIN="${PD_MSYS2_ROOT%/}/ucrt64/bin"
+  elif [ -d "${PD_MSYS2_ROOT%/}/mingw64/bin" ]; then
+    PD_TOOL_BIN="${PD_MSYS2_ROOT%/}/mingw64/bin"
+  else
+    PD_TOOL_BIN="${PD_MSYS2_ROOT%/}/usr/bin"
+  fi
+  export PATH="$PD_TOOL_BIN:/usr/bin:$PATH"
+  PD_WEZTERM=""; PD_BTOP=""; PD_FZF=""; PD_YAZI=""; PD_YA=""; PD_RUSTIFIEDGIT=""; PD_GIT=""
+  PD_COPILOT=""; PD_CODE=""; PD_NOTEPAD=""; PD_PWSH=""
+  if pd_selected git; then
+    if [ -x "${PD_MSYS2_ROOT%/}/usr/bin/git.exe" ]; then
+      PD_GIT="${PD_MSYS2_ROOT%/}/usr/bin/git.exe"
+    elif [ -n "${PD_DEVTOOLS_ROOT:-}" ]; then
+      pd_git_candidate="$(cygpath -u -U "$PD_DEVTOOLS_ROOT/bin/PortableGit/cmd/git.exe")"
+      if [ -x "$pd_git_candidate" ]; then PD_GIT="$pd_git_candidate"; fi
+      unset pd_git_candidate
+    fi
+  fi
+  if pd_selected fzf && [ -n "${PD_FZF_EXE:-}" ]; then PD_FZF="$(cygpath -u -U "$PD_FZF_EXE")"; fi
+  if pd_selected yazi; then
+    [ -n "${PD_YAZI_EXE:-}" ] && [ -n "${PD_YA_EXE:-}" ] ||
+      die "Yazi was selected but its locked executables were not provided."
+    PD_YAZI="$(cygpath -u -U "$PD_YAZI_EXE")"
+    PD_YA="$(cygpath -u -U "$PD_YA_EXE")"
+  fi
+  if pd_selected rustifiedgit && [ -n "${PD_RUSTIFIEDGIT_EXE:-}" ]; then
+    PD_RUSTIFIEDGIT="$(cygpath -u -U "$PD_RUSTIFIEDGIT_EXE")"
+  fi
   if pd_selected wezterm; then
     [ -n "${PD_WEZTERM_EXE:-}" ] || die "WezTerm was selected but its executable path was not provided."
     PD_WEZTERM="$(cygpath -u -U "$PD_WEZTERM_EXE")"
@@ -441,13 +502,27 @@ fi
 if [ "$PD_OS" = windows ]; then
   if pd_selected bash; then register_command bash "${PD_MSYS2_ROOT%/}/usr/bin/bash.exe"; fi
   if pd_selected tmux; then register_available_command tmux "${PD_MSYS2_ROOT%/}/usr/bin/tmux.exe"; fi
-  if pd_selected git; then register_available_command git "${PD_MSYS2_ROOT%/}/usr/bin/git.exe"; fi
-  if pd_selected yazi; then
-    for pd_cmd in yazi ya; do register_available_command "$pd_cmd" "$PD_INSTALL/yazi/bin/$pd_cmd.exe"; done
+  if pd_selected git; then
+    if [ -n "$PD_GIT" ]; then register_command git "$PD_GIT"
+    else register_available_command git "${PD_MSYS2_ROOT%/}/usr/bin/git.exe"; fi
   fi
-  if pd_selected fzf; then register_available_command fzf "${PD_MSYS2_ROOT%/}/ucrt64/bin/fzf.exe"; fi
+  if pd_selected yazi; then
+    if [ -n "$PD_YAZI" ] && [ -n "$PD_YA" ]; then
+      register_command yazi "$PD_YAZI"
+      register_command ya "$PD_YA"
+    else
+      for pd_cmd in yazi ya; do register_available_command "$pd_cmd" "$PD_INSTALL/yazi/bin/$pd_cmd.exe"; done
+    fi
+  fi
+  if pd_selected fzf; then
+    if [ -n "$PD_FZF" ]; then register_command fzf "$PD_FZF"
+    else register_available_command fzf "${PD_MSYS2_ROOT%/}/ucrt64/bin/fzf.exe"; fi
+  fi
   if pd_selected btop; then register_command btop "$PD_BTOP"; fi
-  if pd_selected rustifiedgit; then register_available_command rustifiedgit "$PD_INSTALL/rustifiedgit/bin/rustifiedgit.exe"; fi
+  if pd_selected rustifiedgit; then
+    if [ -n "$PD_RUSTIFIEDGIT" ]; then register_command rustifiedgit "$PD_RUSTIFIEDGIT"
+    else register_available_command rustifiedgit "$PD_INSTALL/rustifiedgit/bin/rustifiedgit.exe"; fi
+  fi
   if pd_selected copilot; then register_command copilot "$PD_COPILOT"; fi
   if pd_selected vscode; then register_command code "$PD_CODE"; fi
   if pd_selected notepadpp; then register_command 'notepad++' "$PD_NOTEPAD"; fi
@@ -468,16 +543,25 @@ if pd_selected wezterm && [ "$PD_OS" = windows ]; then
 fi
 if pd_selected yazi; then
   if [ "$PD_OS" = windows ] && [ ! -x "$PD_TOOL_BIN/7z.exe" ] && [ ! -x "$PD_TOOL_BIN/7zz.exe" ]; then
-    die "Selected Yazi helper '7-Zip' is unavailable."
+    if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then
+      log "Skipping optional Yazi archive preview; 7-Zip is unavailable in read-only MSYS2."
+    else
+      die "Selected Yazi helper '7-Zip' is unavailable."
+    fi
   fi
   for pd_cmd in file ffmpeg ffprobe 7z 7zz jq pdftoppm pdftotext pdfinfo fd rg zoxide resvg magick xclip wl-copy wl-paste gio; do
     pd_suffix=""; if [ "$PD_OS" = windows ]; then pd_suffix=.exe; fi
     if [ -x "$PD_TOOL_BIN/$pd_cmd$pd_suffix" ]; then register_command "$pd_cmd" "$PD_TOOL_BIN/$pd_cmd$pd_suffix";
-    elif [ "$PD_OS" = windows ] && [ "$pd_cmd" = file ]; then register_available_command file "${PD_MSYS2_ROOT%/}/usr/bin/file.exe"
+    elif [ "$PD_OS" = windows ] && [ "$pd_cmd" = file ] && [ -x "${PD_MSYS2_ROOT%/}/usr/bin/file.exe" ]; then
+      register_command file "${PD_MSYS2_ROOT%/}/usr/bin/file.exe"
     elif [ "$PD_OS" = windows ]; then
       case "$pd_cmd" in
         ffmpeg|ffprobe|jq|pdftoppm|pdftotext|pdfinfo|fd|rg|zoxide|resvg|magick)
-          register_available_command "$pd_cmd" "$PD_TOOL_BIN/$pd_cmd.exe" ;;
+          if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then
+            log "Skipping optional Yazi helper '$pd_cmd'; it is unavailable in read-only MSYS2."
+          else
+            register_available_command "$pd_cmd" "$PD_TOOL_BIN/$pd_cmd.exe"
+          fi ;;
       esac
     fi
   done
@@ -523,6 +607,9 @@ if [ "$PD_ACTIVATE" -eq 1 ]; then
   log "Ready. Restart existing terminals/apps to inherit $PD_BIN."
 else
   log "Ready. Load extra tools in Bash/Zsh with: . \"$PD_ROOT/config/shell/env-extra.sh\""
+fi
+if [ "$PD_PROFILE" = dt-shell ]; then
+  log "Add this to d_t .bashrc when ready: . \"$PD_ROOT/activate-dt.sh\""
 fi
 if [ "$PD_ONLY_CODEX" -ne 1 ]; then
   for pd_cmd in bash tmux yazi rustifiedgit fzf btop wezterm copilot code; do

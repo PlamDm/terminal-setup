@@ -40,7 +40,7 @@ foreach ($config in @($source, $template)) {
         'wezterm.cmd cli spawn --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
         'url = "*.{ps1,PS1}"',
         '{ url = "*.{ps1,PS1}", use = [ "psexe",',
-        'mime = "inode/directory"',
+        'mime = "folder/*"',
         'mime = "text/*"',
         'open_offset = [0, 1, 80, 24]',
         'ya emit plugin fzf'
@@ -58,7 +58,7 @@ foreach ($config in @($source, $template)) {
     $openSection = $config.Substring($openSectionStart, $openSectionEnd - $openSectionStart)
     $openRules = @($openSection -split "`r?`n" | Where-Object { $_ -match '^\s*\{ (url|mime) = ' })
     if ($openRules.Count -eq 0) { throw 'The Yazi open rules are missing.' }
-    $folderRule = $openRules | Where-Object { $_.Contains('mime = "inode/directory"') } | Select-Object -First 1
+    $folderRule = $openRules | Where-Object { $_.Contains('mime = "folder/*"') } | Select-Object -First 1
     if (-not $folderRule -or
         -not $folderRule.Contains('"rsgit_dir"') -or
         -not $folderRule.Contains('"notepadpp_dir"') -or
@@ -77,7 +77,7 @@ foreach ($config in @($source, $template)) {
         if (-not $rule.Contains('"rsgit-fh"')) {
             throw "The file-history opener is missing from an open rule: $rule"
         }
-        if (-not $rule.Contains('mime = "inode/directory"') -and -not $rule.Contains('"rsgit"')) {
+        if (-not $rule.Contains('mime = "folder/*"') -and -not $rule.Contains('"rsgit"')) {
             throw "The file-based RustifiedGit opener is missing from an open rule: $rule"
         }
     }

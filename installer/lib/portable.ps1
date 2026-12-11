@@ -1,5 +1,22 @@
 # Native portable applications: no global installers or machine PATH changes.
 function Install-PortableWindowsTools {
+    if (Test-PDSelected 'yazi') {
+        $env:PD_YAZI_EXE = Install-PDArchive -Id yazi -Name yazi -Executable 'yazi.exe'
+        $env:PD_YA_EXE = Join-Path (Split-Path -Parent $env:PD_YAZI_EXE) 'ya.exe'
+        if (-not (Test-Path -LiteralPath $env:PD_YA_EXE -PathType Leaf)) {
+            throw "The locked Yazi package is missing its companion executable: $env:PD_YA_EXE"
+        }
+        Invoke-Checked -Program $env:PD_YAZI_EXE -Arguments @('--version')
+        Invoke-Checked -Program $env:PD_YA_EXE -Arguments @('--version')
+    }
+    if (Test-PDSelected 'fzf') {
+        $env:PD_FZF_EXE = Install-PDArchive -Id fzf -Name fzf -Executable 'fzf.exe'
+        Invoke-Checked -Program $env:PD_FZF_EXE -Arguments @('--version')
+    }
+    if (Test-PDSelected 'rustifiedgit') {
+        $env:PD_RUSTIFIEDGIT_EXE = Install-PDArchive -Id rustifiedgit -Name rustifiedgit -Executable 'rustifiedgit.exe'
+        Invoke-Checked -Program $env:PD_RUSTIFIEDGIT_EXE -Arguments @('--version')
+    }
     if (Test-PDSelected 'copilot') {
         $env:PD_COPILOT_EXE = Install-ZipTool -Repo 'github/copilot-cli' -Pattern '^copilot-win32-x64\.zip$' -Name 'copilot' -Executable 'copilot.exe'
     }

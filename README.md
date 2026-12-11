@@ -8,6 +8,9 @@ This repository separates installer source from its generated tool bundle:
   installed applications, launchers, configuration, state, caches, and
   activation scripts.
 
+On Windows, the prebuilt Yazi release keeps its cache/state in Windows AppData;
+its executable and configuration remain under `personal-tools`.
+
 Run the installer from the repository root:
 
 ```powershell
@@ -22,8 +25,16 @@ For an optional RustifiedGit development checkout and Rust/Cargo environment,
 run `.\installer\install.ps1 -RustifiedGitDev` on Windows or
 `bash ./installer/install.sh --rustifiedgit-dev` on Unix. The clone is placed
 under `personal-tools/src/RustifiedGit`; see the installer guide to activate it.
-Selecting `rustifiedgit` for installation clones or refreshes that local
-checkout from upstream `main` and builds the fetched commit from source.
+Windows runtime installs use the pinned RustifiedGit release executable;
+`-RustifiedGitDev` still clones upstream `main` for development.
+
+For the normal Windows d_t Bash environment, use
+`.\installer\install.ps1 -Profile dt-shell`. It installs the d_t profile's
+default CLI tools (`yazi`, `fzf`, `btop`, and `rustifiedgit`) under
+`personal-tools`, reuses d_t's MSYS2 without changing its packages, and creates
+`personal-tools\activate-dt.sh`. It does not edit d_t's `.bashrc`; source that
+file there manually (for example, `. /path/to/terminal-setup/personal-tools/activate-dt.sh`).
+Override the tool list with `-Tools` and the d_t root with `-DevToolsRoot`.
 
 With no `-Tools` / `--tools` selection, the installer requests the full
 supported set. The default output is `personal-tools/`; see

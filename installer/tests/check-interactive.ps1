@@ -52,18 +52,32 @@ Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit runtime dry run failed.'
 $runtimePlan = $runtimePreview -join "`n"
 Assert ($runtimePlan.Contains('git') -and $runtimePlan.Contains('rustifiedgit')) `
     'RustifiedGit runtime selection did not include its Git dependency.'
+$dtPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
+    -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
+Assert ($LASTEXITCODE -eq 0) 'The d_t-shell profile dry run failed.'
+$dtPlan = $dtPreview -join "`n"
+Assert ($dtPlan.Contains('Selected tools and dependencies: fzf, yazi, rustifiedgit, btop')) `
+    'The d_t-shell profile selected the wrong default tools.'
+Assert ($dtPlan.Contains('Reuse d_t MSYS2 read-only')) `
+    'The d_t-shell profile did not select read-only MSYS2 reuse.'
+$dtOverride = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
+    -Tools yazi,fzf -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
+Assert ($LASTEXITCODE -eq 0 -and ($dtOverride -join "`n").Contains('Selected tools and dependencies: fzf, yazi')) `
+    'The d_t-shell profile did not allow an explicit tool override.'
 $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
     $downloadOnlyPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-        -File (Join-Path $repository 'install.ps1') -DownloadOnly -Tools rustifiedgit 2>&1
+        -File (Join-Path $repository 'install.ps1') -DryRun -DownloadOnly -Tools rustifiedgit 2>&1
     $downloadOnlyExitCode = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = $previousErrorActionPreference
 }
-Assert ($downloadOnlyExitCode -ne 0 -and
-    ($downloadOnlyPreview -join "`n").Contains('moving origin/main')) `
-    'RustifiedGit was accepted in a locked download-only bundle.'
+Assert ($downloadOnlyExitCode -eq 0 -and
+    ($downloadOnlyPreview -join "`n").Contains('Verify an offline bundle')) `
+    'The pinned RustifiedGit release was rejected in a locked download-only bundle.'
 $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
@@ -97,6 +111,9 @@ $selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('rustifiedgit'))
 Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -contains 'git') `
     'RustifiedGit installation did not include Git in the resolved selection.'
 Assert (Test-PDSelected 'git') 'RustifiedGit did not enable its Git dependency.'
+$selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('rustifiedgit') -DtShellProfile)
+Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -notcontains 'git') `
+    'The d_t-shell profile unnecessarily selected a private Git package.'
 $selectedTools = @('vscode')
 Assert (Test-PDSelected 'vscode') 'The selected VS Code feature was not enabled.'
 Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selection or a dependent feature.'
@@ -106,11 +123,15 @@ $externalMsys = Join-Path ([IO.Path]::GetTempPath()) ('terminal-external-msys-' 
 try {
     $managedMsys = Join-Path $root 'install\msys2'
     $copilot = Join-Path $root 'install\copilot\v1\copilot.exe'
+    $fzf = Join-Path $root 'install\fzf\v0.75.0\fzf.exe'
     $git = Join-Path $managedMsys 'usr\bin\git.exe'
     $cargo = Join-Path $managedMsys 'ucrt64\bin\cargo.exe'
     $rustc = Join-Path $managedMsys 'ucrt64\bin\rustc.exe'
     $tmux = Join-Path $externalMsys 'usr\bin\tmux.exe'
-    foreach ($path in @($copilot, $git, $cargo, $rustc, $tmux)) {
+    $yazi = Join-Path $root 'install\yazi\v26.9.1\yazi.exe'
+    $rustifiedGit = Join-Path $root 'install\rustifiedgit\v0.1.3\rustifiedgit.exe'
+    $externalFzf = Join-Path $externalMsys 'mingw64\bin\fzf.exe'
+    foreach ($path in @($copilot, $git, $cargo, $rustc, $tmux, $fzf, $yazi, $rustifiedGit, $externalFzf)) {
         [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
         [IO.File]::WriteAllText($path, 'fixture')
     }
@@ -121,7 +142,12 @@ try {
     $status = Get-PDToolStatus -Id 'tmux' -PlaygroundRoot $root -MsysRoot $externalMsys
     Assert $status.Available 'A package in reused MSYS2 was not marked as externally available.'
     Assert (-not $status.Managed) 'A package in reused MSYS2 was incorrectly marked as playground-managed.'
-    Assert (Test-PDReadOnlyBuildAvailable -Id 'yazi' -MsysRoot $managedMsys) 'Installed read-only build prerequisites were not detected.'
+    $status = Get-PDToolStatus -Id 'fzf' -PlaygroundRoot $root -MsysRoot $externalMsys
+    Assert $status.Managed 'A prebuilt FZF executable was not marked as managed.'
+    $status = Get-PDToolStatus -Id 'yazi' -PlaygroundRoot $root -MsysRoot $externalMsys
+    Assert $status.Managed 'A prebuilt Yazi executable was not marked as managed.'
+    $status = Get-PDToolStatus -Id 'rustifiedgit' -PlaygroundRoot $root -MsysRoot $externalMsys
+    Assert $status.Managed 'A prebuilt RustifiedGit executable was not marked as managed.'
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
     if (Test-Path -LiteralPath $externalMsys) { Remove-Item -LiteralPath $externalMsys -Recurse -Force }

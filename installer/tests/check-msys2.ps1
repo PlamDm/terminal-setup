@@ -16,7 +16,8 @@ $script:widePackages = $false
 . (Join-Path $repository 'lib\packages.ps1')
 $names = @('PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PATH', 'BASH_ENV', 'HOME', 'PD_USER_HOME', 'TMPDIR',
     'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE',
-    'PD_PWSH_EXE', 'PD_OS', 'PD_MSYS_FIXTURE_LOG', 'PD_MSYS_FIXTURE_PACKAGES',
+    'PD_PWSH_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME',
+    'PD_OS', 'PD_MSYS_FIXTURE_LOG', 'PD_MSYS_FIXTURE_PACKAGES',
     'PD_MSYS_FIXTURE_QUERY_FAIL', 'PD_MSYS_FIXTURE_CHANGE_EXISTING')
 $saved = @{}
 foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
@@ -84,7 +85,7 @@ public class Msys2Fixture {
             File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "installed"), targets);
             return 0;
         }
-        if (name == "tmux" || name == "yazi") {
+        if (name == "tmux" || name == "yazi" || name == "ya") {
             Console.WriteLine("PATH=" + Environment.GetEnvironmentVariable("PATH"));
             Console.WriteLine("YAZI_FILE_ONE=" + Environment.GetEnvironmentVariable("YAZI_FILE_ONE"));
             return 0;
@@ -133,7 +134,7 @@ public class Msys2Fixture {
                 bash { @('bash', 'tmux', 'git', 'yazi', 'rustifiedgit', 'fzf') }
                 tmux { @('tmux') }
                 git { @('git', 'yazi', 'rustifiedgit') }
-                mingw-w64-ucrt-x86_64-rust { @('yazi', 'rustifiedgit') }
+                mingw-w64-ucrt-x86_64-rust { @('rustifiedgit') }
                 mingw-w64-ucrt-x86_64-fzf { @('fzf') }
                 default { @('yazi') }
             }
@@ -211,8 +212,10 @@ public class Msys2Fixture {
     [IO.File]::WriteAllText($env:PD_MSYS_FIXTURE_LOG, '')
     Initialize-Msys2 -PreserveInstalled $true
     $selectedPackages = [IO.File]::ReadAllText((Join-Path $msysRoot 'usr\bin\installed'))
-    Assert ($selectedPackages.Contains('git') -and $selectedPackages.Contains('mingw-w64-ucrt-x86_64-rust') -and
-        $selectedPackages.Contains('mingw-w64-ucrt-x86_64-ffmpeg')) "Selected Yazi dependencies were not installed: $selectedPackages"
+    Assert ($selectedPackages.Contains('git') -and
+        $selectedPackages.Contains('mingw-w64-ucrt-x86_64-ffmpeg') -and
+        -not $selectedPackages.Contains('mingw-w64-ucrt-x86_64-rust')) `
+        "Selected Yazi runtime dependencies were incorrect: $selectedPackages"
     Assert (-not $selectedPackages.Contains('tmux.pkg.tar') -and
         -not $selectedPackages.Contains('mingw-w64-ucrt-x86_64-fzf')) 'Unselected MSYS2 tools were requested.'
     Remove-Item -LiteralPath (Join-Path $msysRoot 'usr\bin\installed')
@@ -279,7 +282,8 @@ public class Msys2Fixture {
     $unixPlayground = ConvertTo-Msys2Path -Path $PlaygroundRoot
     Assert ($env:HOME.StartsWith($unixPlayground + '/')) 'Private MSYS2 build home is not isolated under the playground.'
     Assert ($env:TMPDIR.StartsWith($unixPlayground + '/')) 'Private MSYS2 temporary files are not isolated under the playground.'
-    Assert ($env:PATH.StartsWith("$msysRoot\ucrt64\bin;$msysRoot\usr\bin;")) 'Private MSYS2 binaries were not prepended to PATH.'
+    Assert ($env:PATH.StartsWith("$msysRoot\ucrt64\bin;$msysRoot\mingw64\bin;$msysRoot\usr\bin;")) `
+        'Private MSYS2 binaries were not prepended to PATH.'
     $privateCalls = [IO.File]::ReadAllLines($env:PD_MSYS_FIXTURE_LOG)
     Assert (($privateCalls -join "`n").Contains('pacman-key --init') -and
         ($privateCalls -join "`n").Contains('pacman-key --populate msys2') -and
@@ -342,8 +346,8 @@ esac
         $repository.Replace('\', '/') $guardRoot (ConvertTo-Msys2Path -Path $msysRoot) yazi 2>&1
     $guardExit = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    Assert ($guardExit -ne 0 -and ($output -join "`n").Contains('locked offline')) `
-        'Yazi accepted an unprepared source instead of requiring its locked offline archive.'
+    Assert ($guardExit -ne 0 -and ($output -join "`n").Contains('pinned Yazi executable was not prepared')) `
+        'Windows Yazi accepted an install without the verified prebuilt executables.'
 
     $rootCheck = Join-Path $root 'root-paths.sh'
     [IO.File]::WriteAllText($rootCheck, @'
@@ -353,6 +357,8 @@ PD_INSTALL="$PD_ROOT/install"
 PD_TEMP="$PD_ROOT/tmp"
 PD_OS=windows
 PD_MSYS2_ROOT="$3"
+PD_YAZI="$PD_INSTALL/yazi/bin/yazi.exe"
+PD_YA="$PD_INSTALL/yazi/bin/ya.exe"
 log() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 . "$1/lib/environment.sh"
@@ -474,6 +480,11 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
         [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
         Copy-Item -LiteralPath $driver -Destination $path
     }
+    $readOnlyYaziBin = Join-Path $readOnlyRoot 'install\yazi\bin'
+    [IO.Directory]::CreateDirectory($readOnlyYaziBin) | Out-Null
+    foreach ($name in @('yazi', 'ya')) {
+        Copy-Item -LiteralPath $driver -Destination (Join-Path $readOnlyYaziBin "$name.exe")
+    }
     $readOnlyBin = Join-Path $readOnlyRoot 'bin'
     [IO.Directory]::CreateDirectory($readOnlyBin) | Out-Null
     [IO.Directory]::CreateDirectory((Join-Path $readOnlyRoot 'state')) | Out-Null
@@ -491,6 +502,10 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
     $env:PD_CODE_EXE = Join-Path $readOnlyRoot 'install\vscode\v1\Code.exe'
     $env:PD_NOTEPAD_EXE = Join-Path $readOnlyRoot 'install\notepad++\v1\notepad++.exe'
     $env:PD_PWSH_EXE = Join-Path $readOnlyRoot 'install\powershell\v1\pwsh.exe'
+    $env:PD_YAZI_EXE = Join-Path $readOnlyYaziBin 'yazi.exe'
+    $env:PD_YA_EXE = Join-Path $readOnlyYaziBin 'ya.exe'
+    $env:PD_DEVTOOLS_ROOT = $null
+    $env:PD_DEVTOOLS_HOME = $null
     [IO.File]::WriteAllText($env:PD_MSYS_FIXTURE_LOG, '')
     $readOnlyBefore = Get-Msys2Snapshot
     $ErrorActionPreference = 'Continue'
@@ -507,7 +522,8 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
     Assert ($readOnlyManifest -ceq "git`tC:\old\git.exe`nyazi`tC:\old\yazi.exe`nfile`tC:\old\file.exe`n") `
         'Failed read-only selection replaced the previous command manifest.'
     $readOnlyOutput = ($output -join "`n")
-    Assert ($readOnlyOutput.Contains('Skipping RustifiedGit') -and $readOnlyOutput.Contains('Skipping Yazi')) 'Missing build prerequisites did not skip RustifiedGit and Yazi clearly.'
+    Assert ($readOnlyOutput.Contains('Skipping RustifiedGit') -and -not $readOnlyOutput.Contains('Skipping Yazi')) `
+        'Read-only setup did not skip RustifiedGit or incorrectly required MSYS2 to provide prebuilt Yazi.'
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }

@@ -16,51 +16,6 @@ $output = Join-Path $repository 'packages'
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $lines = New-Object 'System.Collections.Generic.List[string]'
 $lines.Add('# id	platform	version	sha256	url	archive	executable	repository')
-function Convert-VendoredManifest {
-    param([string] $Workspace, [string] $Package)
-    $root = [IO.File]::ReadAllText((Join-Path $Workspace 'Cargo.toml'))
-    $defaults = @{}
-    foreach ($section in [regex]::Matches($root, '(?ms)^\[workspace\.(package|dependencies)\]\r?\n(.*?)(?=^\[|\z)')) {
-        foreach ($entry in [regex]::Matches($section.Groups[2].Value, '(?m)^([\w-]+)\s*=\s*(.+)$')) {
-            $defaults[$section.Groups[1].Value + ':' + $entry.Groups[1].Value] = $entry.Groups[2].Value.Trim()
-        }
-    }
-    $sectionName = ''
-    $result = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($line in [IO.File]::ReadAllLines((Join-Path $Package 'Cargo.toml'))) {
-        if ($line -match '^\[([^\]]+)\]$') { $sectionName = $Matches[1] }
-        if ($sectionName -eq 'lints') { continue }
-        if ($line -match '^([\w-]+)\.workspace\s*=\s*true$') {
-            $key = $Matches[1]
-            $group = if ($sectionName -eq 'package') { 'package' } else { 'dependencies' }
-            if (-not $defaults.ContainsKey("${group}:$key")) { throw "Missing inherited $key" }
-            $result.Add("$key = $($defaults["${group}:$key"])")
-        } elseif ($line -match '^([\w-]+)\s*=\s*\{(.*workspace\s*=\s*true.*)\}$') {
-            $key, $overrides = $Matches[1], $Matches[2]
-            if (-not $defaults.ContainsKey("dependencies:$key")) { throw "Missing inherited dependency $key" }
-            $value = $defaults["dependencies:$key"]
-            $values = [ordered]@{}
-            if ($value.StartsWith('"')) { $values.version = $value }
-            else {
-                foreach ($entry in [regex]::Matches($value, '([\w-]+)\s*=\s*(\[[^\]]*\]|"[^"]*"|[^,}]+)')) {
-                    $values[$entry.Groups[1].Value] = $entry.Groups[2].Value.Trim()
-                }
-            }
-            foreach ($entry in [regex]::Matches($overrides, '([\w-]+)\s*=\s*(\[[^\]]*\]|"[^"]*"|[^,}]+)')) {
-                if ($entry.Groups[1].Value -ne 'workspace') { $values[$entry.Groups[1].Value] = $entry.Groups[2].Value.Trim() }
-            }
-            $result.Add("$key = { " + (@($values.Keys | ForEach-Object { "$_ = $($values[$_])" }) -join ', ') + ' }')
-        } else { $result.Add($line) }
-    }
-    foreach ($lint in [regex]::Matches($root, '(?ms)^\[workspace\.lints\.([^\]]+)\]\r?\n(.*?)(?=^\[|\z)')) {
-        $result.Add('[lints.' + $lint.Groups[1].Value + ']')
-        $result.Add($lint.Groups[2].Value)
-    }
-    while ($result.Count -gt 0 -and [string]::IsNullOrWhiteSpace($result[$result.Count - 1])) {
-        $result.RemoveAt($result.Count - 1)
-    }
-    return $result.ToArray()
-}
 function Add-Artifact {
     param([string] $Id, [string] $Platform, [string] $Repo, [string] $Tag,
         [string] $AssetName, [string] $Archive, [string] $Executable)
@@ -73,6 +28,9 @@ function Add-Artifact {
 Add-Artifact msys2 windows-x64 msys2/msys2-installer 2026-09-27 msys2-base-x86_64-20260927.sfx.exe sfx usr/bin/bash.exe
 Add-Artifact pwsh windows-x64 PowerShell/PowerShell v7.6.10 PowerShell-7.6.10-win-x64.zip zip pwsh.exe
 Add-Artifact btop windows-x64 aristocratos/btop4win v1.0.5 btop4win-x64.zip zip btop4win.exe
+Add-Artifact fzf windows-x64 junegunn/fzf v0.75.0 fzf-0.75.0-windows_amd64.zip zip fzf.exe
+Add-Artifact yazi windows-x64 sxyazi/yazi v26.9.1 yazi-x86_64-pc-windows-msvc.zip zip yazi.exe
+Add-Artifact rustifiedgit windows-x64 PlamDm/RustifiedGit v0.1.3 rustifiedgit.exe raw rustifiedgit.exe
 Add-Artifact notepadpp windows-x64 notepad-plus-plus/notepad-plus-plus v8.9.8.1 npp.8.9.8.1.portable.x64.zip zip notepad++.exe
 Add-Artifact font all ryanoasis/nerd-fonts v3.5.1 JetBrainsMono.zip zip '*.ttf'
 Add-Artifact wezterm windows-x64 wezterm/wezterm 20240203-110809-5046fc22 WezTerm-windows-20240203-110809-5046fc22.zip zip wezterm.exe
@@ -105,63 +63,13 @@ foreach ($platform in @('windows-x64', 'linux-x64', 'linux-arm64', 'macos-x64', 
     $codeExecutable = switch ($parts[0]) { windows { 'Code.exe' }; macos { 'Visual Studio Code.app/Contents/Resources/app/bin/code' }; linux { 'bin/code' } }
     $lines.Add((@('vscode', $platform, '1.146.0', $metadata.sha256hash, $metadata.url, $codeArchive, $codeExecutable, 'microsoft/vscode') -join "`t"))
 }
-$recipes = @{
-    'yazi-source' = @('sxyazi/yazi', '8dd895c695a5950330c2623eb43debf323b60654')
-}
-$crateLines = New-Object 'System.Collections.Generic.List[string]'
-$crateLines.Add('# feature	name	version	sha256	url')
-foreach ($id in @('yazi-source')) {
-    $repo, $ref = $recipes[$id]
-    $url = "https://github.com/$repo/archive/$ref.tar.gz"
-    $file = Join-Path $WorkDirectory "$id.tar.gz"
-    if (-not (Test-Path -LiteralPath $file)) { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file }
-    $sha = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
-    $lines.Add((@($id, 'windows-x64', $ref, $sha, $url, 'source', 'Cargo.lock', $repo) -join "`t"))
-    $source = Join-Path $WorkDirectory $id
-    [IO.Directory]::CreateDirectory($source) | Out-Null
-    & (Join-Path $env:SystemRoot 'System32\tar.exe') -xzf $file --strip-components=1 -C $source
-    if ($LASTEXITCODE) { throw "Could not extract $id" }
-    $lock = [IO.File]::ReadAllText((Join-Path $source 'Cargo.lock'))
-    foreach ($block in ($lock -split '(?m)^\[\[package\]\]')) {
-        if ($block -notmatch '(?m)^source = "([^"]+)"') { continue }
-        $crateSource = $Matches[1]
-        if ($block -notmatch '(?m)^name = "([^"]+)"') { throw 'Missing crate name' }; $name = $Matches[1]
-        if ($block -notmatch '(?m)^version = "([^"]+)"') { throw 'Missing crate version' }; $version = $Matches[1]
-        if ($crateSource -eq 'registry+https://github.com/rust-lang/crates.io-index') {
-            if ($block -notmatch '(?m)^checksum = "([a-f0-9]{64})"') { throw 'Missing crate checksum' }; $checksum = $Matches[1]
-            $crateUrl = "https://static.crates.io/crates/$name/$name-$version.crate"
-        } elseif ($crateSource -match '^git\+https://github.com/([^?]+)\?branch=([^#]+)#([a-f0-9]{40})$') {
-            $gitRepo, $branch, $commit = $Matches[1], $Matches[2], $Matches[3]
-            $gitRepo = $gitRepo -replace '\.git$', ''
-            $crateUrl = "https://github.com/$gitRepo/archive/$commit.tar.gz"
-            $gitFile = Join-Path $WorkDirectory "$name-$version.tar.gz"
-            if (-not (Test-Path -LiteralPath $gitFile)) { Invoke-WebRequest -UseBasicParsing -Uri $crateUrl -OutFile $gitFile }
-            $checksum = (Get-FileHash -LiteralPath $gitFile).Hash.ToLowerInvariant()
-            $gitRoot = Join-Path $WorkDirectory "$name-git"
-            [IO.Directory]::CreateDirectory($gitRoot) | Out-Null
-            & (Join-Path $env:SystemRoot 'System32\tar.exe') -xzf $gitFile --strip-components=1 -C $gitRoot
-            if ($LASTEXITCODE) { throw "Could not extract $name" }
-            $gitPackage = @(Get-ChildItem -LiteralPath $gitRoot -Filter Cargo.toml -Recurse | Where-Object {
-                [IO.File]::ReadAllText($_.FullName) -match ('(?m)^name\s*=\s*"' + [regex]::Escape($name) + '"')
-            })
-            if ($gitPackage.Count -ne 1) { throw "Cannot locate pinned Git package $name" }
-            $manifestDirectory = Join-Path $output 'vendor-manifests'
-            [IO.Directory]::CreateDirectory($manifestDirectory) | Out-Null
-            $flattened = Convert-VendoredManifest $gitRoot $gitPackage[0].DirectoryName
-            [IO.File]::WriteAllLines((Join-Path $manifestDirectory "$name-$version.toml"), $flattened, [Text.UTF8Encoding]::new($false))
-        } else { throw "Unsupported pinned crate source: $crateSource" }
-        $crateLines.Add((@(($id -replace '-source$',''), $name, $version, $checksum, $crateUrl) -join "`t"))
-    }
-}
 [IO.File]::WriteAllLines((Join-Path $output 'artifacts.tsv'), $lines, [Text.Encoding]::ASCII)
-[IO.File]::WriteAllLines((Join-Path $output 'crates.windows-x64.tsv'), $crateLines, [Text.Encoding]::ASCII)
 if ($Msys2Root) {
     $groups = @{
         tmux = @('tmux')
         git = @('git')
-        fzf = @('mingw-w64-ucrt-x86_64-fzf')
         rustifiedgit = @('git', 'mingw-w64-ucrt-x86_64-rust', 'mingw-w64-ucrt-x86_64-gcc', 'mingw-w64-ucrt-x86_64-cmake', 'mingw-w64-ucrt-x86_64-pkgconf')
-        yazi = @('git', 'file', 'mingw-w64-ucrt-x86_64-rust', 'mingw-w64-ucrt-x86_64-gcc', 'mingw-w64-ucrt-x86_64-cmake', 'mingw-w64-ucrt-x86_64-pkgconf',
+        yazi = @('git', 'file',
             'mingw-w64-ucrt-x86_64-ffmpeg', 'mingw-w64-ucrt-x86_64-7zip', 'mingw-w64-ucrt-x86_64-jq', 'mingw-w64-ucrt-x86_64-poppler',
             'mingw-w64-ucrt-x86_64-fd', 'mingw-w64-ucrt-x86_64-ripgrep', 'mingw-w64-ucrt-x86_64-zoxide', 'mingw-w64-ucrt-x86_64-resvg', 'mingw-w64-ucrt-x86_64-imagemagick')
     }
@@ -170,7 +78,7 @@ if ($Msys2Root) {
     $previousPath = $env:PATH
     try {
         $env:PATH = (Join-Path $Msys2Root 'usr\bin') + ';' + (Join-Path $env:SystemRoot 'System32')
-        foreach ($feature in @('tmux', 'git', 'fzf', 'rustifiedgit', 'yazi')) {
+        foreach ($feature in @('tmux', 'git', 'rustifiedgit', 'yazi')) {
             $resolved = & (Join-Path $Msys2Root 'usr\bin\pacman.exe') -Sp --needed --print-format '%n|%v|%f|%h|%l' @($groups[$feature])
             if ($LASTEXITCODE) { throw "Dependency resolution failed for $feature" }
             foreach ($line in $resolved) {

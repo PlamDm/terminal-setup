@@ -255,7 +255,7 @@ __PD_PATH_AWK__
 }
 
 pd_write_environment() {
-  local pd_msys2
+  local pd_msys2 pd_dt_activation
   pd_path_depth >/dev/null || return 1
   mkdir -p "$PD_ROOT/bin" "$PD_ROOT/scripts" "$PD_ROOT/templates" "$PD_ROOT/config/shell" "$PD_ROOT/config/bash" "$PD_ROOT/config/tmux" \
     "$PD_ROOT/config/rustifiedgit" "$PD_ROOT/config/yazi" "$PD_ROOT/config/btop" \
@@ -268,11 +268,14 @@ pd_write_environment() {
   pd_seed_templates
   pd_seed_scripts
   if [ "${PD_OS:-}" = windows ]; then
-    case "${PD_MSYS2_ROOT%/}" in
-      "$PD_ROOT"/*) pd_msys2="${PD_MSYS2_ROOT#"$PD_ROOT"/}" ;;
-      *) pd_msys2="$(cygpath -m "$PD_MSYS2_ROOT")" ;;
-    esac
-    printf '%s\n' "$pd_msys2" > "$PD_ROOT/config/path/msys2-root.txt"
+    if [ "${PD_PROFILE:-}" != dt-shell ] ||
+      [ ! -s "$PD_ROOT/config/path/msys2-root.txt" ]; then
+      case "${PD_MSYS2_ROOT%/}" in
+        "$PD_ROOT"/*) pd_msys2="${PD_MSYS2_ROOT#"$PD_ROOT"/}" ;;
+        *) pd_msys2="$(cygpath -m "$PD_MSYS2_ROOT")" ;;
+      esac
+      printf '%s\n' "$pd_msys2" > "$PD_ROOT/config/path/msys2-root.txt"
+    fi
   fi
   {
     printf '# Managed by terminal-setup; usable by Bash, Zsh and POSIX shells.\n'
@@ -546,6 +549,43 @@ EOF
     printf '. "$PD_PLAYGROUND_ROOT/config/shell/env-extra.sh"\n'
   } > "$PD_ROOT/activate.sh"
   printf '. "$PSScriptRoot/config/shell/env-extra.ps1"\n' > "$PD_ROOT/activate.ps1"
+  if [ "${PD_PROFILE:-}" = dt-shell ]; then
+    pd_dt_activation="$PD_ROOT/activate-dt.sh"
+    if [ -e "$pd_dt_activation" ] || [ -L "$pd_dt_activation" ]; then
+      [ -f "$pd_dt_activation" ] && [ ! -L "$pd_dt_activation" ] &&
+        grep -Fq '# Managed by terminal-setup.' "$pd_dt_activation" ||
+        die "Refusing to overwrite an unmanaged d_t activation script: $pd_dt_activation."
+    else
+      cat > "$pd_dt_activation" <<'EOF'
+# Managed by terminal-setup.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  printf '%s\n' 'Source this file from d_t Bash to activate the selected personal-tools.' >&2
+  exit 1
+fi
+_pd_dt_root="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return 1
+if [ ! -r "$_pd_dt_root/config/path/devtools-root.txt" ] ||
+  [ ! -r "$_pd_dt_root/config/path/devtools-home.txt" ]; then
+  printf '%s\n' 'terminal-setup: d_t paths are missing; rerun the dt-shell profile.' >&2
+  unset _pd_dt_root
+  return 1
+fi
+IFS= read -r PD_DEVTOOLS_ROOT < "$_pd_dt_root/config/path/devtools-root.txt" ||
+  [ -n "${PD_DEVTOOLS_ROOT:-}" ] || return 1
+IFS= read -r PD_DEVTOOLS_HOME < "$_pd_dt_root/config/path/devtools-home.txt" ||
+  [ -n "${PD_DEVTOOLS_HOME:-}" ] || return 1
+if [ -z "${PD_DEVTOOLS_ROOT:-}" ] || [ -z "${PD_DEVTOOLS_HOME:-}" ]; then
+  printf '%s\n' 'terminal-setup: d_t root or home is empty.' >&2
+  unset _pd_dt_root
+  return 1
+fi
+export PD_DEVTOOLS_ROOT PD_DEVTOOLS_HOME
+export PD_PLAYGROUND_ROOT="$_pd_dt_root"
+. "$_pd_dt_root/activate.sh" || return 1
+unset _pd_dt_root
+EOF
+      chmod 644 "$pd_dt_activation"
+    fi
+  fi
 }
 
 pd_codex_packages() {

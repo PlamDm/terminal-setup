@@ -7,13 +7,14 @@ $PlaygroundRoot = $root
 $installRoot = Join-Path $root 'install'
 $configDirectory = Join-Path $root 'config'
 $cacheDirectory = Join-Path $root 'cache'
-$Interactive = $false
+$Interactive = $true
 $OnlyCodex = $false
-$selectedTools = @()
+$selectedTools = @('copilot', 'pwsh', 'notepadpp', 'vscode', 'wezterm', 'yazi')
 $PackageDirectory = ''
 $Offline = $false
 . (Join-Path $repository 'lib\packages.ps1')
-$names = @('PD_COPILOT_EXE', 'PD_PWSH_EXE', 'PD_NOTEPAD_EXE', 'PD_CODE_EXE', 'PATH')
+$names = @('PD_COPILOT_EXE', 'PD_PWSH_EXE', 'PD_NOTEPAD_EXE', 'PD_CODE_EXE', 'PD_YAZI_EXE',
+    'PD_YA_EXE', 'PATH')
 $saved = @{}
 foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 function Assert {
@@ -33,6 +34,18 @@ try {
         [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
         [IO.File]::WriteAllText($path, 'existing ' + $relative)
     }
+    $yaziPackage = Get-PDPackage -Id 'yazi'
+    $yaziDirectory = Join-Path (Join-Path $installRoot 'yazi') $yaziPackage.Version
+    [IO.Directory]::CreateDirectory($yaziDirectory) | Out-Null
+    $yaziExecutable = Join-Path $yaziDirectory 'yazi.exe'
+    $yaExecutable = Join-Path $yaziDirectory 'ya.exe'
+    [IO.File]::WriteAllText($yaziExecutable, 'existing yazi.exe')
+    [IO.File]::WriteAllText($yaExecutable, 'existing ya.exe')
+    $yaziRecord = @{
+        id = 'yazi'; version = $yaziPackage.Version; sha256 = $yaziPackage.Sha256
+        executable = 'yazi.exe'; executableSha256 = (Get-FileHash -LiteralPath $yaziExecutable).Hash
+    } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $yaziDirectory '.terminal-package.json'), $yaziRecord)
     [IO.Directory]::CreateDirectory((Join-Path $root 'state')) | Out-Null
     [IO.Directory]::CreateDirectory((Join-Path $configDirectory 'vscode')) | Out-Null
     New-Item -ItemType Junction -Path (Join-Path $installRoot 'vscode\v1\data') `
@@ -97,10 +110,19 @@ try {
     }
     function Invoke-RestMethod { throw 'Existing VS Code attempted to fetch an update.' }
     function Invoke-WebRequest { throw 'Existing Codex attempted to run its installer.' }
+    function Invoke-Checked {
+        param([string] $Program, [string[]] $Arguments)
+        if ($Arguments.Count -ne 1 -or $Arguments[0] -ne '--version' -or
+            -not (Test-Path -LiteralPath $Program -PathType Leaf)) {
+            throw "Unexpected executable validation: $Program $($Arguments -join ' ')"
+        }
+    }
     . (Join-Path $repository 'lib\portable.ps1')
     $before = Get-InstalledSnapshot
     Install-PortableWindowsTools
     Install-Codex
+    Assert ($env:PD_YAZI_EXE -eq $yaziExecutable -and $env:PD_YA_EXE -eq $yaExecutable) `
+        'Setup did not reuse the existing locked Yazi package.'
     foreach ($name in @('wezterm', 'btop')) {
         $path = Install-ZipTool -Repo 'fixture/forbidden' -Pattern '.*' -Name $name -Executable "$name.exe"
         Assert ($path -eq (Join-Path $installRoot "$name\v1\$name.exe")) "Existing $name was not reused."

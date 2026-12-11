@@ -8,6 +8,7 @@ $base = Join-Path $env:TEMP ('yazi-paths-' + [Guid]::NewGuid().ToString('N'))
 $managedConfig = Join-Path $base 'config\yazi'
 $externalConfig = Join-Path $base 'external\yazi-config'
 $pathFile = Join-Path $base 'config\path\yazi-config-home.txt'
+$savedRoot = $env:PD_ROOT
 function Assert([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw $Message }
 }
@@ -25,6 +26,7 @@ function Invoke-ConfigHomeHelper {
     return ([string]($output | Select-Object -Last 1)).Trim()
 }
 try {
+    $env:PD_ROOT = $null
     [IO.Directory]::CreateDirectory($managedConfig) | Out-Null
     [IO.Directory]::CreateDirectory($externalConfig) | Out-Null
     Copy-Item -LiteralPath $configHelper -Destination (Join-Path $base 'set-yazi-config-home.cmd')
@@ -90,5 +92,6 @@ try {
 
     Write-Host 'Yazi config path selection passed.'
 } finally {
+    $env:PD_ROOT = $savedRoot
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force }
 }

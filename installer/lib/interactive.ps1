@@ -67,9 +67,9 @@ function Get-PDToolStatus {
         bash { Join-Path $installRoot 'msys2' }
         git { Join-Path $installRoot 'msys2' }
         tmux { Join-Path $installRoot 'msys2' }
-        fzf { Join-Path $installRoot 'msys2' }
-        yazi { Join-Path $installRoot 'yazi\bin' }
-        rustifiedgit { Join-Path $installRoot 'rustifiedgit\bin' }
+        fzf { Join-Path $installRoot 'fzf' }
+        yazi { Join-Path $installRoot 'yazi' }
+        rustifiedgit { Join-Path $installRoot 'rustifiedgit' }
         wezterm { Join-Path $installRoot 'wezterm' }
         btop { Join-Path $installRoot 'btop' }
         codex { Join-Path $installRoot 'codex\bin' }
@@ -83,16 +83,19 @@ function Get-PDToolStatus {
         $found = @(Get-ChildItem -LiteralPath $installDirectory -Recurse -File -Filter $exe -ErrorAction Stop)
         if ($found.Count -gt 0) { $managed = $true }
     }
-    $msysRelative = switch ($Id) {
-        bash { 'usr\bin\bash.exe' }
-        git { 'usr\bin\git.exe' }
-        tmux { 'usr\bin\tmux.exe' }
-        fzf { 'ucrt64\bin\fzf.exe' }
-        default { $null }
+    $msysRelatives = switch ($Id) {
+        bash { @('usr\bin\bash.exe') }
+        git { @('usr\bin\git.exe') }
+        tmux { @('usr\bin\tmux.exe') }
+        fzf { @('ucrt64\bin\fzf.exe', 'mingw64\bin\fzf.exe') }
+        default { @() }
     }
-    if ($msysRelative -and $MsysRoot -and (Test-Path -LiteralPath (Join-Path $MsysRoot $msysRelative) -PathType Leaf)) {
-        if (Test-PDPathInside -Path $MsysRoot -Root $PlaygroundRoot) { $managed = $true }
-        else { $available = $true }
+    foreach ($msysRelative in $msysRelatives) {
+        if ($MsysRoot -and (Test-Path -LiteralPath (Join-Path $MsysRoot $msysRelative) -PathType Leaf)) {
+            if (Test-PDPathInside -Path $MsysRoot -Root $PlaygroundRoot) { $managed = $true }
+            else { $available = $true }
+            break
+        }
     }
     $commandName = switch ($Id) {
         bash { 'bash' }
@@ -124,16 +127,6 @@ function Get-PDToolStatus {
 function Test-PDInstallPath {
     param([string] $Path)
     return [bool]($Path -match '^[A-Za-z]:[\\/][A-Za-z0-9._\\/-]+$')
-}
-
-function Test-PDReadOnlyBuildAvailable {
-    param([string] $Id, [string] $MsysRoot)
-    if ($Id -notin @('yazi', 'rustifiedgit')) { return $false }
-    foreach ($relative in @('ucrt64\bin\cargo.exe', 'ucrt64\bin\rustc.exe')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $MsysRoot $relative) -PathType Leaf)) { return $false }
-    }
-    if (Test-Path -LiteralPath (Join-Path $MsysRoot 'usr\bin\git.exe') -PathType Leaf) { return $true }
-    return [bool](Get-Command git.exe -ErrorAction SilentlyContinue)
 }
 
 function Show-PDInstallDirectoryPicker {
@@ -318,9 +311,7 @@ function Show-PDToolSelectionMenu {
         $status = Get-PDToolStatus -Id $item.Id -PlaygroundRoot $PlaygroundRoot -MsysRoot $MsysRoot
         $checked = -not ($status.Managed -or $status.Available)
         if ($Msys2ReadOnly -and -not ($status.Managed -or $status.Available)) {
-            if ($item.Id -in @('git', 'tmux', 'fzf')) { $checked = $false }
-            if ($item.Id -in @('yazi', 'rustifiedgit') -and
-                -not (Test-PDReadOnlyBuildAvailable -Id $item.Id -MsysRoot $MsysRoot)) { $checked = $false }
+            if ($item.Id -in @('git', 'tmux')) { $checked = $false }
         }
         $required = $item.Id -eq 'bash' -or ($RustifiedGitDev -and $item.Id -eq 'git')
         if ($required) { $checked = $true }
@@ -338,7 +329,7 @@ function Show-PDToolSelectionMenu {
             [Console]::WriteLine('Select tools to install (Space toggles; Enter continues; Esc cancels)')
             [Console]::WriteLine('Copilot CLI requires PowerShell 7; it is included automatically when Copilot is selected.')
             [Console]::WriteLine('RustifiedGit installation and development require Git; it is included automatically.')
-            if ($Msys2ReadOnly) { [Console]::WriteLine('Read-only MSYS2 skips missing packages; Yazi and RustifiedGit need Git, Cargo and Rust.') }
+            if ($Msys2ReadOnly) { [Console]::WriteLine('Read-only MSYS2 skips missing package tools; Yazi, fzf and RustifiedGit use locked portable executables.') }
             [Console]::WriteLine('Tool                         Managed here   Available elsewhere')
             [Console]::WriteLine()
             for ($toolIndex = 0; $toolIndex -lt $tools.Count; $toolIndex++) {

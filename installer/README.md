@@ -3,14 +3,16 @@
 A folder-owned launcher and verified package installer for **Bash, Git, tmux,
 Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
 **Notepad++ and PowerShell 7 on Windows**. Yazi includes its preview/search
-dependencies; WezTerm includes a private JetBrainsMono Nerd Font.
+dependencies in the full install; WezTerm includes a private JetBrainsMono
+Nerd Font.
 
 The default output is **the repository's `personal-tools` folder**, beside the
 `installer` folder, regardless of the current working directory. Installed
 tools, dependencies, managed configuration, package archives and build state
-stay beneath that output root. The default installation does not register
-applications, install fonts globally, modify Git configuration, or change
-profiles/persistent PATH.
+stay beneath that output root, except the prebuilt Windows Yazi release uses
+Windows AppData for its cache and state. The default installation does not
+register applications, install fonts globally, modify Git configuration, or
+change profiles/persistent PATH.
 
 This is a portable installation layout, **not an OS security sandbox**. See the
 runtime and platform limitations below before deploying it.
@@ -36,22 +38,51 @@ Omit `-Tools` / `--tools` to request the full supported set. Tool IDs are
 `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`, `rustifiedgit`,
 `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and `pwsh`.
 Selecting Copilot on Windows also selects its private PowerShell 7 dependency.
-Windows MSYS2 Bash is an installer runtime even for a smaller selection.
+Windows non-profile installs use MSYS2 as an installer runtime even for a
+smaller selection.
 
 Use `-PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to choose another
 output root. `-DryRun` / `--dry-run` previews without creating the root.
 `-OnlyCodex` / `--only-codex` selects only Codex.
 
-### RustifiedGit builds and development checkout
+For the normal Windows d_t Bash environment, use the `dt-shell` profile:
 
-Selecting RustifiedGit clones the upstream repository into
+```powershell
+.\installer\install.ps1 -Profile dt-shell
+```
+
+```bash
+bash installer/install.sh --profile dt-shell
+```
+
+The profile defaults to `yazi,fzf,btop,rustifiedgit` (override with
+`-Tools` / `--tools`), reuses the configured d_t MSYS2 read-only, and installs
+the selected executables under `personal-tools` without installing packages
+into d_t. It uses the previously configured d_t root or `C:\MTC\d_t`; override
+it with `-DevToolsRoot` / `--devtools-root`. It creates
+`personal-tools\activate-dt.sh` but does **not** edit d_t's `.bashrc`; source
+the generated script manually or add a line like this to d_t's `.bashrc`:
+
+```bash
+. /path/to/terminal-setup/personal-tools/activate-dt.sh
+```
+
+The activation script appends selected personal-tools launchers, preserving
+commands already provided by d_t. Optional Yazi helpers are reused from d_t
+when available and skipped when missing. Existing unselected tools are left in
+place.
+
+### RustifiedGit release and development checkout
+
+On Windows, selecting RustifiedGit installs the pinned v0.1.3 release
+executable and does not compile the application. On Unix, selecting it clones
+the upstream repository into
 `personal-tools\src\RustifiedGit` (or the chosen playground root), fetches
 `origin/main`, and builds that commit from a clean source snapshot. It refreshes
 the branch on each online install, but leaves the local checkout, including
 tracked edits and untracked files, untouched. The installed binary is cached by
-commit and rebuilt when `main` advances. Git is selected as a dependency;
-Unix uses the managed Rust toolchain, while Windows uses Rust and Cargo from the
-selected MSYS2 runtime.
+commit and rebuilt when `main` advances. Git is selected as a dependency for
+source builds; Windows runtime installs use the release binary.
 
 To also prepare activation scripts and a managed Rust/Cargo development
 environment, run:
@@ -77,12 +108,13 @@ source /path/terminal-setup/personal-tools/activate-rustifiedgit.sh
 ```
 
 Both activation scripts resolve paths relative to their own location, so the
-playground can be moved after installation. Online reruns refresh
+playground can be moved after installation. Online Unix reruns refresh
 `origin/main` without switching the local checkout or changing local edits.
-Offline runtime builds require an existing clone with cached `origin/main`, the
-toolchain, and required Cargo dependencies. The dev-only setup requires the
-clone, cached ref, and toolchain but does not build the runtime binary unless
-`rustifiedgit` is also selected. Development mode cannot be combined with
+Offline Unix runtime builds require an existing clone with cached `origin/main`,
+the toolchain, and required Cargo dependencies. The dev-only setup requires
+the clone, cached ref, and toolchain; Windows runtime installation remains
+prebuilt even when the development checkout is selected. Development mode
+cannot be combined with
 `-DownloadOnly` / `--download-only` or `-OnlyCodex` / `--only-codex`.
 
 For the directory browser and tool menu:
@@ -137,10 +169,9 @@ version is not a recommendation to run an unmaintained OS.
 Normal Unix bootstrap uses system Bash, curl, tar, SHA-256 utilities and the
 platform's ordinary archive/file utilities. Binary-package selections do not
 require existing Homebrew, Node.js, Xcode or another compiler. Selecting
-RustifiedGit additionally requires Git and Rust/Cargo; the installer manages
-those under the playground on Unix and uses the selected MSYS2 toolchain on
-Windows. Missing OS prerequisites fail explicitly; the installer does not
-install them globally.
+RustifiedGit on Unix, or requesting `-RustifiedGitDev`, additionally requires
+Git and Rust/Cargo. Windows runtime installs use the prebuilt release. Missing
+OS prerequisites fail explicitly; the installer does not install them globally.
 
 Windows paths must contain only letters, digits, dot, underscore, hyphen and
 path separators, with no spaces. Unix paths may contain spaces.
@@ -150,21 +181,21 @@ system packages, kernel settings or sandbox permissions.
 
 ## Locked packages and corporate HTTPS
 
-Except for RustifiedGit's explicitly moving `origin/main` source build, normal
-installation does not resolve `latest`, refresh a rolling package repository,
-or run an upstream delegated installer. Locked inputs are recorded with exact
-URLs, versions and SHA-256:
+Except for Unix RustifiedGit source builds, normal installation does not
+resolve `latest`, refresh a rolling package repository, or run an upstream
+delegated installer. Locked inputs are recorded with exact URLs, versions and
+SHA-256:
 
 | Lock | Contents |
 | --- | --- |
-| `packages/artifacts.tsv` | Standalone applications, base runtimes and the locked Yazi source archive |
+| `packages/artifacts.tsv` | Standalone applications and base runtimes, including prebuilt Windows Yazi/fzf/RustifiedGit |
 | `packages/msys2.windows-x64.tsv` | Frozen Windows package/dependency closure from signed MSYS2 metadata |
-| `packages/crates.windows-x64.tsv` | Locked Yazi source dependencies and their checksums |
 | `packages/unix-*.tsv` | Per-platform binary package/dependency closures |
 
 Representative pins include PowerShell **7.6.10**, Copilot **1.0.109**, Codex
-**0.167.1**, VS Code **1.146.0**, Yazi **26.9.1**, and WezTerm's upstream
-stable **20240203-110809-5046fc22** release. The locks, not this overview, are
+**0.167.1**, VS Code **1.146.0**, Yazi **26.9.1**, fzf **0.75.0**,
+RustifiedGit **0.1.3**, and WezTerm's upstream stable
+**20240203-110809-5046fc22** release. The locks, not this overview, are
 authoritative; package versions can differ by platform.
 
 Windows downloads use native PowerShell/.NET HTTPS with **existing Windows
@@ -212,11 +243,12 @@ bash /path/terminal-setup/installer/install.sh --root /path/target --tools bash,
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
 verified. A missing or corrupt archive fails, rather than falling back to the
 network in offline mode. Include all dependencies for the selected tools.
-Yazi's Windows source build uses vendored dependencies offline. RustifiedGit
-cannot be included in a download-only bundle because `main` moves. An offline
-RustifiedGit installation requires an existing local clone with cached
-`origin/main` and Cargo dependencies; it never fetches or updates the branch
-while offline.
+Windows Yazi, fzf, and RustifiedGit use pinned release executables and can be
+included in a verified offline bundle. Unix RustifiedGit source builds still
+cannot be captured in a locked download-only bundle because `main` moves. An
+offline Unix RustifiedGit installation requires an existing local clone with
+cached `origin/main` and Cargo dependencies; it never fetches or updates the
+branch while offline.
 
 ## Templates, activation and moving the folder
 
@@ -348,10 +380,11 @@ registration and is outside the default folder-only contract.
 
 ## Existing installations and limitations
 
-Fresh Windows installation always uses private MSYS2 unless reuse is explicitly
-requested with `-Msys2Root`, `-Msys2SearchPath` or `-UseExistingMsys2` (equivalent
-Bash options exist). Reuse is **not** a self-contained transferable bundle.
-Keep the destination outside the reused MSYS2 folder.
+Fresh Windows installation uses private MSYS2 unless reuse is explicitly
+requested with `-Msys2Root`, `-Msys2SearchPath` or `-UseExistingMsys2`
+(equivalent Bash options exist). The `dt-shell` profile automatically reuses
+d_t MSYS2 in read-only mode. Reuse is **not** a self-contained transferable
+bundle. Keep the destination outside the reused MSYS2 folder.
 
 Existing Windows application versions are preserved, not silently upgraded.
 Only missing MSYS2 packages are installed. A pre-transaction guard rejects

@@ -29,7 +29,7 @@ pd_install_rust() {
 
 pd_prepare_rustifiedgit_checkout() {
   local pd_source="$PD_ROOT/src/RustifiedGit" pd_git="${PD_TOOL_BIN:-}/git"
-  local pd_top pd_source_real pd_top_real pd_origin pd_commit
+  local pd_prefix pd_origin pd_commit
   if [ "${PD_OFFLINE:-0}" = 1 ] && [ ! -e "$pd_source" ] && [ ! -L "$pd_source" ]; then
     die "Offline RustifiedGit installation requires an existing clone at $pd_source."
   fi
@@ -46,13 +46,9 @@ pd_prepare_rustifiedgit_checkout() {
   fi
   [ -d "$pd_source" ] && [ ! -L "$pd_source" ] ||
     die "RustifiedGit source path exists but is not a regular clone: $pd_source."
-  pd_top="$("$pd_git" -C "$pd_source" rev-parse --show-toplevel 2>/dev/null)" ||
+  pd_prefix="$("$pd_git" -C "$pd_source" rev-parse --show-prefix 2>/dev/null)" ||
     die "RustifiedGit source path is not a Git checkout: $pd_source."
-  pd_source_real="$(CDPATH= cd -P -- "$pd_source" && pwd)" ||
-    die "Cannot resolve RustifiedGit source path: $pd_source."
-  pd_top_real="$(CDPATH= cd -P -- "$pd_top" && pwd)" ||
-    die "Cannot resolve the RustifiedGit checkout root: $pd_top."
-  [ "$pd_source_real" = "$pd_top_real" ] ||
+  [ -z "$pd_prefix" ] ||
     die "RustifiedGit source path contains another repository rather than its own clone: $pd_source."
   pd_origin="$("$pd_git" -C "$pd_source" config --get-all remote.origin.url 2>/dev/null)" ||
     die "RustifiedGit clone has no origin remote: $pd_source."
@@ -165,6 +161,12 @@ install_rustifiedgit() {
   local pd_source pd_git pd_commit pd_suffix="" pd_target pd_staged pd_build_source
   local -a pd_cargo_command
   [ "$PD_OS" != windows ] || pd_suffix=".exe"
+  if [ "$PD_OS" = windows ] && [ -n "${PD_RUSTIFIEDGIT:-}" ]; then
+    [ -x "$PD_RUSTIFIEDGIT" ] || die "The pinned RustifiedGit executable is missing: $PD_RUSTIFIEDGIT."
+    log "Using pinned RustifiedGit release."
+    "$PD_RUSTIFIEDGIT" --version || die "The pinned RustifiedGit executable failed its version check."
+    return 0
+  fi
   mkdir -p "$PD_INSTALL/rustifiedgit/bin" "$PD_ROOT/cache/cargo" "$PD_ROOT/cache/rustifiedgit-target"
   if [ "${PD_OS:-}" = windows ] && [ "${PD_MSYS2_READ_ONLY:-0}" = 1 ] &&
       ! pd_require_readonly_msys2_build_tools RustifiedGit; then

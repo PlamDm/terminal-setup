@@ -683,8 +683,11 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
             [BASH, str(ROOT / "install.sh"), "--dry-run", "--tools", "rustifiedgit"],
             capture_output=True, text=True, check=True,
         )
-        self.assertIn("RustifiedGit is cloned under", runtime.stdout)
-        self.assertIn("latest origin/main", runtime.stdout)
+        if os.name == "nt":
+            self.assertIn("RustifiedGit uses the pinned prebuilt Windows release", runtime.stdout)
+        else:
+            self.assertIn("RustifiedGit is cloned under", runtime.stdout)
+            self.assertIn("latest origin/main", runtime.stdout)
         result = subprocess.run(
             [BASH, str(ROOT / "install.sh"), "--dry-run", "--rustifiedgit-dev"],
             capture_output=True, text=True, check=True,
@@ -704,8 +707,12 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
             [BASH, str(ROOT / "install.sh"), "--tools", "rustifiedgit", "--download-only"],
             capture_output=True, text=True,
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("moving origin/main", result.stderr)
+        if os.name == "nt":
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Verified offline bundle", result.stdout)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("moving origin/main", result.stderr)
 
     def test_msys2_read_only_preview_is_windows_only(self):
         result = subprocess.run(

@@ -164,7 +164,15 @@ function Install-PDArchive {
     $file = Save-PDLockedFile $package.Url $package.Sha256
     $staging = Join-Path (Join-Path $PlaygroundRoot 'tmp') ('package-' + [Guid]::NewGuid().ToString('N'))
     try {
-        Expand-PDLockedArchive $file $package.Archive $staging
+        if ($package.Archive -eq 'raw') {
+            if ([IO.Path]::GetFileName($Executable) -cne $Executable -or $Executable -match '[:\\/]') {
+                throw "Unsafe executable path in $Id."
+            }
+            [IO.Directory]::CreateDirectory($staging) | Out-Null
+            Copy-Item -LiteralPath $file -Destination (Join-Path $staging $Executable)
+        } else {
+            Expand-PDLockedArchive $file $package.Archive $staging
+        }
         $found = @(Get-ChildItem -LiteralPath $staging -Recurse -File -Filter $Executable)
         if ($found.Count -ne 1) { throw "Expected one $Executable in $Id." }
         $relative = $found[0].FullName.Substring($staging.Length + 1)
@@ -187,6 +195,16 @@ function Get-PDMsys2Packages {
         if (($parts.Count -ne 6 -and $parts.Count -ne 7) -or $parts[1] -notmatch '^[A-Za-z0-9+_.-]+$' -or
             $parts[4] -notmatch '^[a-f0-9]{64}$') { throw "Invalid MSYS2 lock: $line" }
         $signature = if ($parts.Count -eq 7) { $parts[6] } else { '' }
+        if ($parts[0] -eq 'fzf') { continue }
+        if ($parts[0] -eq 'rustifiedgit' -and -not $IncludeRustifiedGitDev) { continue }
+        if ($parts[0] -eq 'yazi' -and $parts[1] -in @(
+            'mingw-w64-ucrt-x86_64-rust',
+            'mingw-w64-ucrt-x86_64-gcc',
+            'mingw-w64-ucrt-x86_64-cmake',
+            'mingw-w64-ucrt-x86_64-pkgconf',
+            'mingw-w64-ucrt-x86_64-binutils',
+            'mingw-w64-ucrt-x86_64-headers'
+        )) { continue }
         if ((Test-PDSelected $parts[0]) -or ($IncludeRustifiedGitDev -and $parts[0] -eq 'rustifiedgit')) {
             [pscustomobject]@{ Feature = $parts[0]; Name = $parts[1]; Version = $parts[2]; Filename = $parts[3]; Sha256 = $parts[4]; Url = $parts[5]; Signature = $signature }
         }
@@ -229,84 +247,4 @@ function Install-PDLockedMsys2Packages {
     } finally {
         Remove-Item -LiteralPath $transaction -Recurse -Force
     }
-}
-
-function Initialize-PDVendor {
-    param([string] $Feature)
-    $vendor = Join-Path $cacheDirectory 'vendor'
-    [IO.Directory]::CreateDirectory($vendor) | Out-Null
-    $downloads = @()
-    foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\packages\crates.windows-x64.tsv'))) {
-        if (-not $line -or $line.StartsWith('#')) { continue }
-        $parts = $line.Split([char]9)
-        if ($parts[0] -eq $Feature) { $downloads += [pscustomobject]@{Url = $parts[4]; Sha256 = $parts[3]} }
-    }
-    Save-PDLockedFiles $downloads
-    foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\packages\crates.windows-x64.tsv'))) {
-        if (-not $line -or $line.StartsWith('#')) { continue }
-        $parts = $line.Split([char]9)
-        if ($parts.Count -ne 5 -or $parts[3] -notmatch '^[a-f0-9]{64}$') { throw "Invalid crate lock: $line" }
-        if ($parts[0] -ne $Feature) { continue }
-        $directory = Join-Path $vendor ($parts[1] + '-' + $parts[2])
-        if (Test-Path -LiteralPath (Join-Path $directory '.cargo-checksum.json')) { continue }
-        $file = Save-PDLockedFile $parts[4] $parts[3]
-        $staging = Join-Path (Join-Path $PlaygroundRoot 'tmp') ('crate-' + [Guid]::NewGuid().ToString('N'))
-        try {
-            Expand-PDLockedArchive $file source $staging
-            $checksum = $parts[3]
-            if ($parts[4] -match '^https://github.com/') {
-                $toml = Join-Path $PSScriptRoot ('..\packages\vendor-manifests\' + $parts[1] + '-' + $parts[2] + '.toml')
-                $nested = @(Get-ChildItem -LiteralPath $staging -Filter Cargo.toml -Recurse | Where-Object {
-                    [IO.File]::ReadAllText($_.FullName) -match ('(?m)^name\s*=\s*"' + [regex]::Escape($parts[1]) + '"')
-                })
-                if ($nested.Count -ne 1) { throw "Missing vendored Git crate $($parts[1])" }
-                [IO.Directory]::CreateDirectory($directory) | Out-Null
-                Copy-Item -Path (Join-Path $nested[0].DirectoryName '*') -Destination $directory -Recurse
-                Copy-Item -LiteralPath $toml -Destination (Join-Path $directory 'Cargo.toml') -Force
-                $checksum = $null
-            } else {
-                Move-Item -LiteralPath $staging -Destination $directory
-            }
-            $files = @{}
-            foreach ($item in Get-ChildItem -LiteralPath $directory -Recurse -File) {
-                $relative = $item.FullName.Substring($directory.Length + 1).Replace('\', '/')
-                $files[$relative] = (Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant()
-            }
-            [IO.File]::WriteAllText((Join-Path $directory '.cargo-checksum.json'), (@{files = $files; package = $checksum} | ConvertTo-Json -Depth 4))
-        } finally {
-            if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-        }
-    }
-    return $vendor
-}
-
-function Prepare-PDWindowsBuild {
-    param([string] $Feature)
-    $package = Get-PDPackage ($Feature + '-source')
-    $source = Join-Path (Join-Path $PlaygroundRoot 'tmp') ($Feature + '-source-' + [Guid]::NewGuid().ToString('N'))
-    $archive = Save-PDLockedFile $package.Url $package.Sha256
-    Expand-PDLockedArchive $archive source $source
-    $vendor = Initialize-PDVendor $Feature
-    $cargoConfig = Join-Path $source '.cargo'
-    [IO.Directory]::CreateDirectory($cargoConfig) | Out-Null
-    $vendorLiteral = $vendor.Replace('\', '/')
-    $configuration = @"
-[source.crates-io]
-replace-with = "vendored"
-[source.vendored]
-directory = "$vendorLiteral"
-[net]
-offline = true
-"@
-    if ($Feature -eq 'yazi') {
-        $configuration += @"
-
-[source.ratatui]
-git = "https://github.com/yazi-rs/ratatui.git"
-branch = "fix_buffer_diff_wide_cells"
-replace-with = "vendored"
-"@
-    }
-    [IO.File]::WriteAllText((Join-Path $cargoConfig 'config.toml'), $configuration, [Text.Encoding]::ASCII)
-    return $source
 }

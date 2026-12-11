@@ -10,6 +10,9 @@ $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
 $configDirectory = Join-Path $PlaygroundRoot 'config'
 $binDirectory = Join-Path $PlaygroundRoot 'bin'
 $msysRoot = Join-Path $installRoot 'msys2'
+$launcherMsysRoot = $msysRoot
+$Profile = ''
+$DevToolsRoot = $null
 $PackageDirectory = Join-Path $base 'bundle'
 $Offline = $true
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -22,6 +25,15 @@ function Assert-Failure([scriptblock] $Action, [string] $Message) {
     try { & $Action } catch { $failed = $true }
     Assert $failed $Message
 }
+$yaziPackage = Get-PDPackage 'yazi'
+$fzfPackage = Get-PDPackage 'fzf'
+$rustifiedGitPackage = Get-PDPackage 'rustifiedgit'
+Assert ($yaziPackage.Version -ceq 'v26.9.1' -and $yaziPackage.Archive -ceq 'zip' -and
+    $yaziPackage.Executable -ceq 'yazi.exe') 'The pinned prebuilt Yazi package is incorrect.'
+Assert ($fzfPackage.Version -ceq 'v0.75.0' -and $fzfPackage.Archive -ceq 'zip' -and
+    $fzfPackage.Executable -ceq 'fzf.exe') 'The pinned prebuilt fzf package is incorrect.'
+Assert ($rustifiedGitPackage.Version -ceq 'v0.1.3' -and $rustifiedGitPackage.Archive -ceq 'raw' -and
+    $rustifiedGitPackage.Executable -ceq 'rustifiedgit.exe') 'The pinned prebuilt RustifiedGit package is incorrect.'
 function Invoke-WebRequest { throw 'Offline tests must not make network requests.' }
 try {
     foreach ($directory in @($cacheDirectory, $PackageDirectory, $binDirectory, (Join-Path $PlaygroundRoot 'tmp'), (Join-Path $PlaygroundRoot 'state'))) {
@@ -68,6 +80,20 @@ public class PackageFixture {
     $target = Install-PDArchive fixture fixture fixture.exe
     Assert ((Test-Path -LiteralPath $target)) 'Verified archive did not install.'
     Assert ((Install-PDArchive fixture fixture fixture.exe) -ceq $target) 'Repeat install changed the active executable.'
+    $rawSource = Join-Path $base 'fixture-raw.exe'
+    [IO.File]::WriteAllText($rawSource, 'direct executable')
+    $rawSha = (Get-FileHash -LiteralPath $rawSource).Hash.ToLowerInvariant()
+    $rawUrl = 'https://example.invalid/fixture-raw.exe'
+    $rawBundle = Join-Path $PackageDirectory ($rawSha + '-fixture-raw.exe')
+    Copy-Item -LiteralPath $rawSource -Destination $rawBundle
+    $script:fixturePackage = [pscustomobject]@{
+        Id = 'fixture'; Version = 'raw-1'; Sha256 = $rawSha; Url = $rawUrl
+        Archive = 'raw'; Executable = 'fixture-raw.exe'; Repository = 'fixture'
+    }
+    $rawTarget = Install-PDArchive fixture fixture-raw fixture-raw.exe
+    Assert ((Get-FileHash -LiteralPath $rawTarget).Hash -ieq $rawSha) 'A locked raw executable was not verified and installed.'
+    Assert ((Install-PDArchive fixture fixture-raw fixture-raw.exe) -ceq $rawTarget) `
+        'Repeat raw executable install changed the active path.'
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'install.ps1'), [ref]$null, [ref]$null)
     $findDefinition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Find-InstalledTool'
@@ -85,6 +111,31 @@ public class PackageFixture {
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PDManagedPathEntries'
     }, $true)
     Set-Item Function:Get-PDManagedPathEntries $pathEntriesDefinition.Body.GetScriptBlock()
+    $selectedDefinition = $ast.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-PDSelected'
+    }, $true)
+    Set-Item Function:Test-PDSelected $selectedDefinition.Body.GetScriptBlock()
+    $Interactive = $false
+    $OnlyCodex = $false
+    $selectedTools = @('yazi', 'fzf', 'rustifiedgit')
+    $runtimeMsysPackages = @(Get-PDMsys2Packages)
+    Assert (@($runtimeMsysPackages | Where-Object { $_.Feature -eq 'yazi' }).Count -gt 0) `
+        'The Yazi runtime helper package closure is missing.'
+    Assert (@($runtimeMsysPackages | Where-Object { $_.Feature -in @('fzf', 'rustifiedgit') }).Count -eq 0) `
+        'Prebuilt fzf or RustifiedGit still selects MSYS2 packages.'
+    Assert (@($runtimeMsysPackages | Where-Object {
+        $_.Name -in @(
+            'mingw-w64-ucrt-x86_64-rust',
+            'mingw-w64-ucrt-x86_64-gcc',
+            'mingw-w64-ucrt-x86_64-cmake',
+            'mingw-w64-ucrt-x86_64-pkgconf',
+            'mingw-w64-ucrt-x86_64-binutils',
+            'mingw-w64-ucrt-x86_64-headers'
+        )
+    }).Count -eq 0) 'The prebuilt Yazi selection still includes source-build tools.'
+    $devMsysPackages = @(Get-PDMsys2Packages -IncludeRustifiedGitDev)
+    Assert (@($devMsysPackages | Where-Object { $_.Feature -eq 'rustifiedgit' }).Count -gt 0) `
+        'RustifiedGit development lost its locked MSYS2 build prerequisites.'
     if ([IO.Path]::PathSeparator -eq ';') {
         $env:PD_GHS_COMPDB_ROOT = $null
         $managedPaths = @(Get-PDManagedPathEntries)
@@ -202,6 +253,7 @@ set "PD_PLAYGROUND_ROOT=%PD_ROOT%"
     $configDirectory = Join-Path $moved 'config'
     $cacheDirectory = Join-Path $moved 'cache'
     $msysRoot = Join-Path $installRoot 'msys2'
+    $launcherMsysRoot = $msysRoot
     $manifest = Join-Path $moved 'state\windows-commands.tsv'
     $copilot = Join-Path $moved 'install\copilot\v1\copilot.exe'
     $pwsh = Join-Path $moved 'install\powershell\v1\pwsh.exe'

@@ -333,4 +333,50 @@ pd_test_install_entrypoint() (
   printf 'Separated installer/output, selected-only/offline/rerun/download-only integration passed.\n'
 )
 pd_test_install_entrypoint
+
+pd_test_dt_activation() (
+  local pd_root="$pd_test/dt-profile" pd_dt_home="$pd_test/d_t-home"
+  mkdir -p "$pd_root" "$pd_dt_home"
+  printf 'd_t profile\n' > "$pd_dt_home/.bashrc"
+  cp "$pd_dt_home/.bashrc" "$pd_test/dt-bashrc"
+  PD_ROOT="$pd_root"
+  PD_INSTALL="$PD_ROOT/install"
+  PD_BIN="$PD_ROOT/bin"
+  PD_OS=linux
+  PD_PROFILE=dt-shell
+  . "$pd_repository/lib/environment.sh"
+  pd_write_environment
+  mkdir -p "$PD_ROOT/config/path"
+  printf '%s\n' "$pd_test/d_t" > "$PD_ROOT/config/path/devtools-root.txt"
+  printf '%s\n' "$pd_dt_home" > "$PD_ROOT/config/path/devtools-home.txt"
+  unset PD_DEVTOOLS_ROOT PD_DEVTOOLS_HOME
+  . "$PD_ROOT/activate-dt.sh"
+  [ "$PD_PLAYGROUND_ROOT" = "$PD_ROOT" ]
+  [ "$PD_DEVTOOLS_ROOT" = "$pd_test/d_t" ]
+  [ "$PD_DEVTOOLS_HOME" = "$pd_dt_home" ]
+  cmp "$pd_dt_home/.bashrc" "$pd_test/dt-bashrc"
+)
+pd_test_dt_activation
+pd_test_dt_activation() (
+  local pd_root="$pd_test/dt-profile" pd_dt_home="$pd_test/d_t-home"
+  mkdir -p "$pd_root" "$pd_dt_home" "$pd_root/config/path"
+  printf 'd_t profile\n' > "$pd_dt_home/.bashrc"
+  cp "$pd_dt_home/.bashrc" "$pd_test/dt-bashrc"
+  PD_ROOT="$pd_root"
+  PD_INSTALL="$PD_ROOT/install"
+  PD_BIN="$PD_ROOT/bin"
+  PD_OS=linux
+  PD_PROFILE=dt-shell
+  . "$pd_repository/lib/environment.sh"
+  pd_write_environment
+  printf '%s\n' "$pd_test/d_t" > "$PD_ROOT/config/path/devtools-root.txt"
+  printf '%s\n' "$pd_dt_home" > "$PD_ROOT/config/path/devtools-home.txt"
+  unset PD_DEVTOOLS_ROOT PD_DEVTOOLS_HOME
+  . "$PD_ROOT/activate-dt.sh"
+  [ "$PD_PLAYGROUND_ROOT" = "$PD_ROOT" ]
+  [ "$PD_DEVTOOLS_ROOT" = "$pd_test/d_t" ]
+  [ "$PD_DEVTOOLS_HOME" = "$pd_dt_home" ]
+  cmp "$pd_dt_home/.bashrc" "$pd_test/dt-bashrc"
+)
+pd_test_dt_activation
 printf 'Unix cache, lock resolution, offline linking and prefix relocation checks passed.\n'
