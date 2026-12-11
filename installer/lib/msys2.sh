@@ -36,7 +36,7 @@ pd_install_msys2_packages() (
       )
     fi
     if pd_msys2_feature_selected fzf; then pd_packages+=(mingw-w64-ucrt-x86_64-fzf); fi
-    if pd_msys2_feature_selected rustifiedgit; then
+    if pd_msys2_feature_selected rustifiedgit || [ "${PD_RUSTIFIEDGIT_DEV:-0}" = 1 ]; then
       pd_packages+=(mingw-w64-ucrt-x86_64-rust)
     fi
     local pd_unique_packages=("${pd_packages[0]}") pd_seen pd_existing

@@ -119,6 +119,7 @@ public class Msys2Fixture {
     }
     $env:PD_MSYS_FIXTURE_PACKAGES = $packages -join "`n"
     function Get-PDMsys2Packages {
+        param([switch] $IncludeRustifiedGitDev)
         if ($OnlyCodex) { return }
         if ($script:widePackages) {
             foreach ($index in 1..250) {
@@ -136,8 +137,10 @@ public class Msys2Fixture {
                 mingw-w64-ucrt-x86_64-fzf { @('fzf') }
                 default { @('yazi') }
             }
-            if ($env:PD_SELECTION_MODE -eq 'explicit' -and
-                -not @($features | Where-Object { $_ -in $env:PD_SELECTED_TOOLS.Split(',') }).Count) { continue }
+            $selected = $env:PD_SELECTION_MODE -ne 'explicit' -or
+                @($features | Where-Object { $_ -in $env:PD_SELECTED_TOOLS.Split(',') }).Count -gt 0
+            if ($IncludeRustifiedGitDev -and $features -contains 'rustifiedgit') { $selected = $true }
+            if (-not $selected) { continue }
             [pscustomobject]@{Name=$name; Url="https://example.invalid/$name.fixture.pkg.tar.zst"; Sha256=('a' * 64); Signature=''}
         }
     }
@@ -214,6 +217,15 @@ public class Msys2Fixture {
         -not $selectedPackages.Contains('mingw-w64-ucrt-x86_64-fzf')) 'Unselected MSYS2 tools were requested.'
     Remove-Item -LiteralPath (Join-Path $msysRoot 'usr\bin\installed')
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Selected-package preflight changed existing MSYS2 files.'
+    $env:PD_SELECTED_TOOLS = 'git'
+    $env:PD_MSYS_FIXTURE_PACKAGES = 'bash'
+    Initialize-Msys2 -PreserveInstalled $true -RustifiedGitDev $true
+    $devPackages = [IO.File]::ReadAllText((Join-Path $msysRoot 'usr\bin\installed'))
+    Assert ($devPackages.Contains('git.pkg.tar.zst') -and
+        $devPackages.Contains('mingw-w64-ucrt-x86_64-rust.pkg.tar.zst')) `
+        "RustifiedGit development did not prepare Git and Rust: $devPackages"
+    Remove-Item -LiteralPath (Join-Path $msysRoot 'usr\bin\installed')
+    Assert ((Get-Msys2Snapshot) -ceq $before) 'RustifiedGit development package preflight changed existing MSYS2 files.'
     $env:PD_SELECTION_MODE = 'all'
     $env:PD_SELECTED_TOOLS = ''
     $env:PD_MSYS_FIXTURE_PACKAGES = $packages -join "`n"
@@ -303,7 +315,6 @@ PD_DIR="$1"
 PD_ROOT="$2"
 PD_INSTALL="$PD_ROOT/install"
 PD_TEMP="$PD_ROOT/tmp"
-PD_REF=7a2be2ebfa45cfc5be78e788a820ee145953f36b
 PD_OS=windows
 PD_MSYS2_ROOT="$3"
 PD_MSYS2_READ_ONLY=0
@@ -312,20 +323,27 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 . "$PD_DIR/lib/rustifiedgit.sh"
 . "$PD_DIR/lib/yazi.sh"
 case "$4" in
-  rustifiedgit) install_rustifiedgit ;;
+  rustifiedgit) PD_OFFLINE=1; install_rustifiedgit ;;
   yazi) install_portable_yazi_windows ;;
 esac
 '@)
-    foreach ($feature in @('rustifiedgit', 'yazi')) {
-        $guardRoot = ConvertTo-Msys2Path -Path (Join-Path $root 'locked-source-check')
-        $ErrorActionPreference = 'Continue'
-        $output = & $testBash --noprofile --norc $sourceGuard.Replace('\', '/') `
-            $repository.Replace('\', '/') $guardRoot (ConvertTo-Msys2Path -Path $msysRoot) $feature 2>&1
-        $guardExit = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
-        Assert ($guardExit -ne 0 -and ($output -join "`n").Contains('locked offline')) `
-            "$feature accepted an unprepared source instead of requiring its locked offline archive."
-    }
+    $guardRoot = ConvertTo-Msys2Path -Path (Join-Path $root 'offline-rustifiedgit-check')
+    $ErrorActionPreference = 'Continue'
+    $output = & $testBash --noprofile --norc $sourceGuard.Replace('\', '/') `
+        $repository.Replace('\', '/') $guardRoot (ConvertTo-Msys2Path -Path $msysRoot) rustifiedgit 2>&1
+    $guardExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Assert ($guardExit -ne 0 -and ($output -join "`n").Contains('Offline RustifiedGit installation requires an existing clone')) `
+        'Offline RustifiedGit installation did not require a cached local clone.'
+
+    $guardRoot = ConvertTo-Msys2Path -Path (Join-Path $root 'locked-source-check')
+    $ErrorActionPreference = 'Continue'
+    $output = & $testBash --noprofile --norc $sourceGuard.Replace('\', '/') `
+        $repository.Replace('\', '/') $guardRoot (ConvertTo-Msys2Path -Path $msysRoot) yazi 2>&1
+    $guardExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Assert ($guardExit -ne 0 -and ($output -join "`n").Contains('locked offline')) `
+        'Yazi accepted an unprepared source instead of requiring its locked offline archive.'
 
     $rootCheck = Join-Path $root 'root-paths.sh'
     [IO.File]::WriteAllText($rootCheck, @'
@@ -333,7 +351,6 @@ set -euo pipefail
 PD_ROOT="$2"
 PD_INSTALL="$PD_ROOT/install"
 PD_TEMP="$PD_ROOT/tmp"
-PD_REF=main
 PD_OS=windows
 PD_MSYS2_ROOT="$3"
 log() { printf '%s\n' "$*"; }
@@ -347,10 +364,11 @@ pd_install_rust
 "$PD_RUSTC" --version
 pd_write_launcher tmux "${PD_MSYS2_ROOT%/}/usr/bin/tmux.exe"
 pd_write_launcher yazi "$PD_INSTALL/yazi/bin/yazi.exe"
-install_rustifiedgit
+pd_write_launcher rustifiedgit "$PD_INSTALL/rustifiedgit/bin/rustifiedgit.exe"
+pd_write_launcher code "$PD_INSTALL/vscode/v1/Code.exe"
 install_portable_yazi_windows
-"$PD_ROOT/bin/tmux" --version
-"$PD_ROOT/bin/yazi" --version
+"$PD_ROOT/bin/tmux/tmux" --version
+"$PD_ROOT/bin/yazi/yazi" --version
 export PD_WEZTERM_EXE="$(cygpath -w "$PD_INSTALL/wezterm/v1/wezterm.exe")"
 export PD_BTOP_EXE="$(cygpath -w "$PD_INSTALL/btop/v1/btop.exe")"
 export PD_COPILOT_EXE="$(cygpath -w "$PD_INSTALL/copilot/v1/copilot.exe")"
@@ -358,15 +376,23 @@ export PD_PWSH_EXE="$(cygpath -w "$PD_INSTALL/powershell/v1/pwsh.exe")"
 export PD_CODE_EXE="$(cygpath -w "$PD_INSTALL/vscode/v1/Code.exe")"
 export PD_NOTEPAD_EXE="$(cygpath -w "$PD_INSTALL/notepad++/v1/notepad++.exe")"
 export PD_MSYS2_PACKAGES_READY=1
-PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT"
+PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --tools bash,git,tmux
 PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --only-codex
 '@)
     $output = & $testBash --noprofile --norc $rootCheck.Replace('\', '/') $repository.Replace('\', '/') $unixPlayground / 2>&1
     Assert ($LASTEXITCODE -eq 0) ("Root-mounted toolchain or launchers failed: " + ($output -join "`n"))
-    $rustifiedgitLauncher = [IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'bin\rustifiedgit'))
+    $rustifiedgitLauncher = [IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'bin\rustifiedgit\rustifiedgit'))
     Assert ($rustifiedgitLauncher.Contains('config/path/devtools-root.txt') -and
-        $rustifiedgitLauncher.Contains('bin/PortableGit/cmd')) `
-        'RustifiedGit shell launcher did not prioritize configured Windows Git.'
+        $rustifiedgitLauncher.Contains('bin/PortableGit/cmd') -and
+        $rustifiedgitLauncher.Contains('config/path/devtools-home.txt') -and
+        $rustifiedgitLauncher.Contains('GIT_CONFIG_GLOBAL') -and
+        $rustifiedgitLauncher.Contains('.gitconfig')) `
+        'RustifiedGit shell launcher did not use configured d_t Git and Git config.'
+    $codeLauncher = [IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'bin\code\code'))
+    Assert ($codeLauncher.Contains('_pd_vscode_root="${_pd_target%/*}"') -and
+        $codeLauncher.Contains('ELECTRON_RUN_AS_NODE=1 exec "$_pd_target" "$_pd_vscode_cli" --user-data-dir "$VSCODE_PORTABLE/user-data" --extensions-dir "$VSCODE_PORTABLE/extensions" "$@"') -and
+        -not $codeLauncher.Contains('exec sh ')) `
+        'VS Code shell launcher did not use the native Electron CLI path.'
     $text = ($output -join "`n").Replace('\', '/')
     Assert ($text.Contains($msysRoot.Replace('\', '/') + '/ucrt64/bin')) 'Launcher PATH did not resolve the root-mounted UCRT64 tools.'
     Assert ($text.Contains('YAZI_FILE_ONE=' + $msysRoot.Replace('\', '/') + '/usr/bin/file.exe')) 'Yazi launcher did not resolve its root-mounted file helper.'
@@ -376,7 +402,7 @@ PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSY
     $portableRoot = ConvertTo-Msys2Path -Path $msysRoot
     $output = & $testBash --noprofile --norc $rootCheck.Replace('\', '/') $repository.Replace('\', '/') $unixPlayground $portableRoot 2>&1
     Assert ($LASTEXITCODE -eq 0) ("Portable MSYS2 root paths failed: " + ($output -join "`n"))
-    $output = & $hostBash --noprofile --norc (Join-Path $PlaygroundRoot 'bin\tmux').Replace('\', '/') --version 2>&1
+    $output = & $hostBash --noprofile --norc (Join-Path $PlaygroundRoot 'bin\tmux\tmux').Replace('\', '/') --version 2>&1
     $launcherExit = $LASTEXITCODE
     $launcherOutput = ($output -join "`n").Replace('\', '/')
     $expectedMsysBin = $msysRoot.Replace('\', '/') + '/ucrt64/bin'
@@ -384,6 +410,24 @@ PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSY
         "Launcher did not select the configured MSYS2: exit=$launcherExit; expected=$expectedMsysBin"
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Cross-runtime launcher changed existing MSYS2 files.'
 
+    $generatedEnvironment = Join-Path $PlaygroundRoot 'config\shell\env.sh'
+    [IO.File]::WriteAllText($generatedEnvironment, "exit 97`n")
+    $fastPathScript = Join-Path $root 'check-fast-launcher.sh'
+    [IO.File]::WriteAllText($fastPathScript, @'
+set -eu
+PD_PLAYGROUND_ROOT="$(/usr/bin/cygpath.exe -u "$1")"
+PD_PLAYGROUND_MSYS2_ROOT="$(/usr/bin/cygpath.exe -u "$2")"
+export MSYSTEM=MSYS2 PD_PLAYGROUND_ROOT PD_PLAYGROUND_MSYS2_ROOT
+export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PLAYGROUND_MSYS2_ROOT/usr/bin:$PATH"
+"$PD_PLAYGROUND_ROOT/bin/tmux/tmux" --version
+'@)
+    $fastPathOutput = & $hostBash --noprofile --norc $fastPathScript.Replace('\', '/') `
+        $PlaygroundRoot.Replace('\', '/') $msysRoot.Replace('\', '/') 2>&1
+    $fastPathExit = $LASTEXITCODE
+    $fastPathText = ($fastPathOutput -join "`n").Replace('\', '/')
+    Assert ($fastPathExit -eq 0 -and $fastPathText.Contains($expectedMsysBin)) `
+        ("An activated MSYS shell did not reuse its initialized environment: " +
+            "exit=$fastPathExit; output=$fastPathText")
     $nestedRoot = Join-Path $msysRoot 'must-not-create'
     $ErrorActionPreference = 'Continue'
     $output = & powershell.exe -NoProfile -File (Join-Path $repository 'install.ps1') `

@@ -41,7 +41,7 @@ pd_unix_check_artifact_host() {
   [ "$PD_OS:$PD_UNIX_PLATFORM" = linux:linux-x64 ] || return 0
   local pd_id="$1" pd_minimum pd_version pd_major pd_minor
   # GNU ELF version requirements in the exact reviewed standalone archives.
-  case "$pd_id" in rustifiedgit) pd_minimum=34 ;; wezterm) pd_minimum=29 ;; *) return 0 ;; esac
+  case "$pd_id" in wezterm) pd_minimum=29 ;; *) return 0 ;; esac
   pd_version="$(getconf GNU_LIBC_VERSION)"
   pd_version="${pd_version##* }"
   pd_major="${pd_version%%.*}"; pd_minor="${pd_version#*.}"; pd_minor="${pd_minor%%.*}"
@@ -92,11 +92,8 @@ pd_unix_preflight() {
     fi
   done
   if [ -n "$(pd_conda_selected_features "$(pd_conda_lock_file)")" ]; then pd_locked_artifact micromamba; fi
-  for pd_id in copilot codex vscode wezterm rustifiedgit; do
+  for pd_id in copilot codex vscode wezterm; do
     if pd_selected "$pd_id"; then
-      if [ "$pd_id:$PD_UNIX_PLATFORM" = rustifiedgit:linux-arm64 ]; then
-        die "RustifiedGit v0.1.0 has no Linux arm64 release; no approved locked build recipe exists."
-      fi
       pd_locked_artifact "$pd_id"
       pd_unix_check_artifact_host "$pd_id"
       case "$PD_ARTIFACT_ARCHIVE" in source|sfx)

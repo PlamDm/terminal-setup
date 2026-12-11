@@ -54,10 +54,10 @@ if wezterm.target_triple:find('windows') then
       msys2_root .. '/usr/bin;' .. (os.getenv('PATH') or ''),
   }
 else
-  local bash = io.open(root .. '/bin/bash', 'r')
+  local bash = io.open(root .. '/bin/bash/bash', 'r')
   if bash then
     bash:close()
-    config.default_prog = { root .. '/bin/bash', '-i' }
+    config.default_prog = { root .. '/bin/bash/bash', '-i' }
   end
   config.set_environment_variables = {
     PD_PLAYGROUND_ROOT = root,

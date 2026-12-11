@@ -1,6 +1,6 @@
 # Terminal setup
 
-A folder-owned launcher and pinned package installer for **Bash, Git, tmux,
+A folder-owned launcher and verified package installer for **Bash, Git, tmux,
 Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
 **Notepad++ and PowerShell 7 on Windows**. Yazi includes its preview/search
 dependencies; WezTerm includes a private JetBrainsMono Nerd Font.
@@ -42,6 +42,49 @@ Use `-PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to choose another
 output root. `-DryRun` / `--dry-run` previews without creating the root.
 `-OnlyCodex` / `--only-codex` selects only Codex.
 
+### RustifiedGit builds and development checkout
+
+Selecting RustifiedGit clones the upstream repository into
+`personal-tools\src\RustifiedGit` (or the chosen playground root), fetches
+`origin/main`, and builds that commit from a clean source snapshot. It refreshes
+the branch on each online install, but leaves the local checkout, including
+tracked edits and untracked files, untouched. The installed binary is cached by
+commit and rebuilt when `main` advances. Git is selected as a dependency;
+Unix uses the managed Rust toolchain, while Windows uses Rust and Cargo from the
+selected MSYS2 runtime.
+
+To also prepare activation scripts and a managed Rust/Cargo development
+environment, run:
+
+```powershell
+.\installer\install.ps1 -RustifiedGitDev
+```
+
+```bash
+bash installer/install.sh --rustifiedgit-dev
+```
+
+The development option uses the same checkout, selects Git, and creates a
+managed activation environment. Cargo downloads and build output stay under
+`cache/`. Activate from any working directory to enter the checkout:
+
+```powershell
+. C:\path\terminal-setup\personal-tools\activate-rustifiedgit.ps1
+```
+
+```bash
+source /path/terminal-setup/personal-tools/activate-rustifiedgit.sh
+```
+
+Both activation scripts resolve paths relative to their own location, so the
+playground can be moved after installation. Online reruns refresh
+`origin/main` without switching the local checkout or changing local edits.
+Offline runtime builds require an existing clone with cached `origin/main`, the
+toolchain, and required Cargo dependencies. The dev-only setup requires the
+clone, cached ref, and toolchain but does not build the runtime binary unless
+`rustifiedgit` is also selected. Development mode cannot be combined with
+`-DownloadOnly` / `--download-only` or `-OnlyCodex` / `--only-codex`.
+
 For the directory browser and tool menu:
 
 ```powershell
@@ -59,13 +102,15 @@ on PATH is not a clean-bootstrap dependency.
 
 On Windows, when WezTerm is selected, the installer also offers a final setup
 step for a separate d_t console launcher. It prompts for the d_t root and
-creates `personal-tools\bin\wezterm-dt.cmd`, which opens d_t's MSYS2 Bash
-environment in WezTerm, loads d_t's Bash startup files, then activates this
-playground's tools. The existing `personal-tools\bin\wezterm.cmd` remains the
-self-contained playground console. To configure or regenerate the d_t launcher
-independently, run `.\installer\configure-devtools-console.ps1`; pass
-`-DevToolsRoot` to skip the folder picker. The d_t installation and its
-credentials remain external and are not copied into the playground.
+creates `personal-tools\bin\wezterm\wezterm-dt.cmd` and a current-user Start
+Menu shortcut named `WezTerm d_t`, using the managed WezTerm icon. The launcher
+opens d_t's MSYS2 Bash environment in WezTerm, loads d_t's Bash startup files,
+then activates this playground's tools. The existing
+`personal-tools\bin\wezterm\wezterm.cmd` remains the self-contained playground
+console. To configure or regenerate the d_t launcher independently, run
+`.\installer\configure-devtools-console.ps1`; pass `-DevToolsRoot` to skip the
+folder picker. The d_t installation and its credentials remain external and
+are not copied into the playground.
 
 On Windows, Yazi uses the configuration seeded under the installation's
 `personal-tools\config\yazi` directory. To opt into another existing
@@ -81,18 +126,21 @@ restore the calling directory to Yazi's last location when Yazi exits.
 | Platform | Supported baseline |
 | --- | --- |
 | Windows | x64 Windows 10/11, 64-bit Windows PowerShell 5.1+, OS `tar.exe`; writable NTFS-style filesystem supporting hard links |
-| Linux x64 | glibc 2.28+ for core packages/Copilot; 2.29+ for WezTerm, 2.34+ for RustifiedGit; compatible desktop host libraries for GUI applications |
-| Linux arm64 | supported binary packages/AI CLIs; no locked WezTerm or RustifiedGit artifact, so requesting those or the full set fails preflight |
+| Linux x64 | glibc 2.28+ for core packages/Copilot; 2.29+ for WezTerm; compatible desktop host libraries for GUI applications |
+| Linux arm64 | supported binary packages/AI CLIs; RustifiedGit builds from source; WezTerm has no locked artifact, so requesting it or the full set fails preflight |
 | macOS x64 | macOS 13+ |
 | macOS arm64 | macOS 14.5+; required by the current locked Ghostscript dependency |
 
 Use an OS release still supported by your organization. A minimum compatible
 version is not a recommendation to run an unmaintained OS.
 
-Unix bootstrap uses system Bash, curl, tar, SHA-256 utilities and the platform's
-ordinary archive/file utilities. It does **not** require existing Homebrew,
-managed Git, Rust, Node.js, Xcode or another compiler. Missing OS prerequisites
-fail explicitly; the installer does not install them globally.
+Normal Unix bootstrap uses system Bash, curl, tar, SHA-256 utilities and the
+platform's ordinary archive/file utilities. Binary-package selections do not
+require existing Homebrew, Node.js, Xcode or another compiler. Selecting
+RustifiedGit additionally requires Git and Rust/Cargo; the installer manages
+those under the playground on Unix and uses the selected MSYS2 toolchain on
+Windows. Missing OS prerequisites fail explicitly; the installer does not
+install them globally.
 
 Windows paths must contain only letters, digits, dot, underscore, hyphen and
 path separators, with no spaces. Unix paths may contain spaces.
@@ -102,15 +150,16 @@ system packages, kernel settings or sandbox permissions.
 
 ## Locked packages and corporate HTTPS
 
-Normal installation never resolves `latest`, refreshes a rolling package
-repository, or runs an upstream delegated installer. Reviewed inputs are
-recorded with exact URLs, versions and SHA-256:
+Except for RustifiedGit's explicitly moving `origin/main` source build, normal
+installation does not resolve `latest`, refresh a rolling package repository,
+or run an upstream delegated installer. Locked inputs are recorded with exact
+URLs, versions and SHA-256:
 
 | Lock | Contents |
 | --- | --- |
-| `packages/artifacts.tsv` | Standalone applications, base runtimes and source archives |
+| `packages/artifacts.tsv` | Standalone applications, base runtimes and the locked Yazi source archive |
 | `packages/msys2.windows-x64.tsv` | Frozen Windows package/dependency closure from signed MSYS2 metadata |
-| `packages/crates.windows-x64.tsv` | Offline Rust source dependencies and their checksums |
+| `packages/crates.windows-x64.tsv` | Locked Yazi source dependencies and their checksums |
 | `packages/unix-*.tsv` | Per-platform binary package/dependency closures |
 
 Representative pins include PowerShell **7.6.10**, Copilot **1.0.109**, Codex
@@ -163,7 +212,11 @@ bash /path/terminal-setup/installer/install.sh --root /path/target --tools bash,
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
 verified. A missing or corrupt archive fails, rather than falling back to the
 network in offline mode. Include all dependencies for the selected tools.
-Windows Yazi/RustifiedGit source builds use vendored dependencies offline.
+Yazi's Windows source build uses vendored dependencies offline. RustifiedGit
+cannot be included in a download-only bundle because `main` moves. An offline
+RustifiedGit installation requires an existing local clone with cached
+`origin/main` and Cargo dependencies; it never fetches or updates the branch
+while offline.
 
 ## Templates, activation and moving the folder
 
@@ -174,7 +227,12 @@ terminal-setup/
     configure-paths.ps1          Windows Yazi runtime helper
     set-yazi-config-home.cmd     Windows Yazi launcher helper
     activate.sh / activate.ps1   session-only activation
-    bin/                         root-relative tool launchers
+    bin/                         managed/external tool launchers
+      wezterm/                   WezTerm and d_t launchers
+    scripts/                     personal scripts (pt_ command prefix)
+      gitlab-tools/               GitLab CLI scripts
+      init/                       repo manifest initializer (pt_init.cmd, pt_init.sh, pt_init.py)
+      reset/                      repo-client cleanup helper (pt_reset.sh)
     install/                     portable applications and private runtimes
       msys2/                     Windows runtime, libraries and build tools
       conda/                     Unix binary environments and dependencies
@@ -191,13 +249,86 @@ The installer copies templates into `personal-tools\templates` and then into
 locations. To change an existing configuration, edit it or explicitly merge a
 newer template.
 
-`activate.sh` and `config/shell/env-extra.sh` append commands to the current
-Bash/Zsh session without displacing existing commands; repeated sourcing does
-not duplicate PATH entries. Fish uses `config/shell/env-extra.fish`.
-PowerShell uses `activate.ps1`. In plain POSIX shells, provide
-`PD_PLAYGROUND_ROOT` explicitly before sourcing activation.
+`installer/scripts` is copied into `personal-tools/scripts` without overwriting
+existing files. Runnable personal scripts use the `pt_` prefix; test modules
+keep the `test_pt_` naming convention. Run `pt_init.cmd` from PowerShell/CMD
+after activation, or run `bash "$PD_PLAYGROUND_ROOT/scripts/init/pt_init.sh"`
+from Bash after activation,
+with the intended workspace as the current directory. It discovers the
+For variants other than D, it discovers the manifest remote from a nearby
+initialized `zc_<variant>` workspace. Variant D uses
+`https://git.swf.i.mercedes-benz.com/yangtze/zc/zc_d/manifests.git`. It lists
+remote branches and tags with one `git ls-remote`, and fetches only the latest
+50 commits with blob filtering when supported by the server.
+Before initialization, it verifies that the selected revision contains the
+variant manifest and offers recovery options if it does not.
+For a fresh client, it seeds `.repo/repo` locally from the nearby configured
+repo-tool checkout when available. The final initialization uses a shallow
+manifest checkout and does not run `repo sync`. Set `ZC_WORKSPACE_BASE` if the
+variant workspaces are outside the current directory's ancestor tree. For
+variants without a configured remote, `pt_init` prompts for a URL when no local
+manifest remote is found. If no launcher is nearby, set `REPO_LAUNCHER` or add
+`repo` to `PATH`.
+
+Run `bash "$PD_PLAYGROUND_ROOT/scripts/reset/pt_reset.sh"` from inside a repo
+client to discard tracked changes and remove untracked files across all managed
+Git projects. Projects without checked-out worktrees are skipped. Ignored files
+are preserved by default; pass `--include-ignored` to remove them as well. The
+command displays `repo status` and a cleanup preview before asking for
+confirmation. It removes stale `index.lock` files only when no active Git/repo
+command is detected, and leaves repo metadata and local manifests intact. Pass
+`--yes` to skip prompts.
+
+`activate.sh` and `config/shell/env-extra.sh` append
+managed `bin` and `scripts` directories without displacing existing commands;
+repeated sourcing does not duplicate PATH entries. Fish uses
+`config/shell/env-extra.fish`; PowerShell uses `activate.ps1`. Set
+`PD_PLAYGROUND_PATH_DEPTH` to control how many nested directories under `bin`
+and `scripts` are included (default `1`; `0` includes only the roots). In plain
+POSIX shells, provide `PD_PLAYGROUND_ROOT` explicitly before sourcing
+activation. Windows activation also adds
+an optional external `ghs-compdb` directory to the session PATH when
+`PD_GHS_COMPDB_ROOT` is set to an existing absolute path. The installer does
+not download or copy that external tool.
 To prioritize managed commands, source `config/shell/env.sh` instead, or call
-`bin/yazi` / `bin\yazi.cmd` directly.
+`bin/yazi/yazi` / `bin\yazi\yazi.cmd` directly. Managed launchers are grouped
+by tool one level below `bin`; the default PATH depth of `1` includes them.
+
+The generated command tree is kept to two levels beneath `bin` (tool then
+launcher):
+
+```text
+personal-tools\bin\
+  7z\             7z, 7zz
+  bash\           bash, bash.cmd
+  btop\           btop, btop.cmd
+  code\           code, code.cmd
+  codex\          codex, codex.cmd
+  copilot\        copilot, Copilot-Yazi helpers
+  fd\             fd, fd.cmd
+  ffmpeg\         ffmpeg, ffprobe
+  file\           file, file.cmd
+  fzf\            fzf, fzf-yazi
+  gio\            gio, gio.cmd
+  git\            git, git.cmd
+  jq\             jq, jq.cmd
+  magick\         magick, magick.cmd
+  notepad++\      notepad++, notepad++.cmd
+  pdfinfo\        pdfinfo, pdfinfo.cmd
+  pdftoppm\       pdftoppm, pdftoppm.cmd
+  pdftotext\      pdftotext, pdftotext.cmd
+  pwsh\           pwsh, pwsh.cmd
+  resvg\          resvg, resvg.cmd
+  rg\             rg, rg.cmd
+  rustifiedgit\   RustifiedGit and history helpers
+  tmux\           tmux, tmux.cmd
+  wezterm\        wezterm, wezterm.cmd, wezterm-dt.cmd
+  wl-copy\        wl-copy
+  wl-paste\       wl-paste
+  xclip\          xclip
+  yazi\           yazi, ya, yazi.cmd, ya.cmd
+  zoxide\         zoxide, zoxide.cmd
+```
 
 Close managed applications and tmux servers before copying or moving the root.
 Move the **whole folder**, then source activation from its new location. Native
@@ -238,7 +369,8 @@ Enter opens an action chooser for the OS default app, RustifiedGit, VS Code
 and, on Windows, Notepad++. Right/`l` retains directory navigation.
 
 No Git identity/global configuration is generated. Direct shell Git preserves
-the caller's configuration environment. Git inside managed child terminals or
+the caller's configuration environment. RustifiedGit uses the configured d_t
+home's `.gitconfig` for Git commands. Other managed child terminals or
 applications can discover different global configuration because of inherited
 HOME/XDG paths; native Windows launchers other than direct Git scope HOME
 beneath the root. Direct Git does not receive a managed HOME/config override.

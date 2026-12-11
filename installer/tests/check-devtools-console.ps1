@@ -6,10 +6,12 @@ $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
 $base = Join-Path $env:TEMP ('devtools-console-' + [Guid]::NewGuid().ToString('N'))
 $PlaygroundRoot = Join-Path $base 'personal-tools'
 $DevToolsRoot = Join-Path $base 'd_t'
+$StartMenuDirectory = Join-Path $base 'start-menu'
 $userHome = Join-Path $DevToolsRoot $env:USERNAME
 $wezterm = Join-Path $PlaygroundRoot 'install\wezterm\test\wezterm.exe'
 $weztermGui = Join-Path $PlaygroundRoot 'install\wezterm\test\wezterm-gui.exe'
-$launcher = Join-Path $PlaygroundRoot 'bin\wezterm-dt.cmd'
+$launcher = Join-Path $PlaygroundRoot 'bin\wezterm\wezterm-dt.cmd'
+$legacyLauncher = Join-Path $PlaygroundRoot 'bin\wezterm-dt.cmd'
 function Assert([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw $Message }
 }
@@ -46,9 +48,18 @@ try {
     [IO.File]::WriteAllText((Join-Path $userHome 'console.bat'), '@echo off')
     [IO.File]::WriteAllText((Join-Path $userHome '.cmn\cmn.bat'), '@echo off')
     [IO.File]::WriteAllText((Join-Path $PlaygroundRoot 'activate.sh'), '. "$PD_PLAYGROUND_ROOT/config/shell/env-extra.sh"')
+    [IO.File]::WriteAllText($legacyLauncher, "@echo off`nrem Managed by terminal-setup.`n")
+    [IO.Directory]::CreateDirectory($StartMenuDirectory) | Out-Null
+    $legacyShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut(
+        (Join-Path $StartMenuDirectory 'WezTerm d_t.lnk')
+    )
+    $legacyShortcut.TargetPath = $legacyLauncher
+    $legacyShortcut.WorkingDirectory = $userHome
+    $legacyShortcut.Save()
 
     & (Join-Path $repository 'configure-devtools-console.ps1') `
-        -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot
+        -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot `
+        -StartMenuDirectory $StartMenuDirectory
     $testInstaller = Join-Path $base 'installer'
     $testLibrary = Join-Path $testInstaller 'lib'
     [IO.Directory]::CreateDirectory($testLibrary) | Out-Null
@@ -58,12 +69,16 @@ try {
         -Destination (Join-Path $testLibrary 'interactive.ps1')
     Copy-Item -LiteralPath (Join-Path $repository 'lib\interactive-tools.tsv') `
         -Destination (Join-Path $testLibrary 'interactive-tools.tsv')
-    & (Join-Path $testInstaller 'configure-devtools-console.ps1') -DevToolsRoot $DevToolsRoot
+    Copy-Item -LiteralPath (Join-Path $repository 'lib\bin-layout.tsv') `
+        -Destination (Join-Path $testLibrary 'bin-layout.tsv')
+    & (Join-Path $testInstaller 'configure-devtools-console.ps1') -DevToolsRoot $DevToolsRoot `
+        -StartMenuDirectory $StartMenuDirectory
     if ($LASTEXITCODE) { throw 'The console setup did not default to its sibling personal-tools folder.' }
 
     $bashConfig = Join-Path $PlaygroundRoot 'config\bash\devtools-console.bashrc'
     $weztermConfig = Join-Path $PlaygroundRoot 'config\wezterm\devtools-console.lua'
     Assert (Test-Path -LiteralPath $launcher -PathType Leaf) 'The d_t WezTerm launcher was not created.'
+    Assert (-not (Test-Path -LiteralPath $legacyLauncher)) 'The legacy d_t launcher was not moved into the WezTerm folder.'
     Assert (([IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'config\path\devtools-root.txt')).Trim()) -ceq $DevToolsRoot) `
         'The selected d_t root was not stored.'
     Assert (([IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'config\path\devtools-home.txt')).Trim()) -ceq $userHome) `
@@ -94,6 +109,10 @@ try {
     Assert ($templateWeztermConfig -ceq $defaultWeztermConfig) 'The installed WezTerm template differs from its default configuration.'
     $launcherContent = [IO.File]::ReadAllText($launcher)
     Assert ($launcherContent.Contains('rem Managed by terminal-setup.')) 'The launcher is not marked as managed.'
+    Assert ($launcherContent.Contains('for %%I in ("%~dp0..\..") do set "PD_ROOT=%%~fI"')) `
+        'The nested WezTerm launcher does not resolve the playground root.'
+    Assert ($launcherContent.Contains('%PD_ROOT%\bin\copilot') -and $launcherContent.Contains('%PD_ROOT%\bin\git')) `
+        'The d_t launcher PATH does not include tool-specific folders.'
     Assert ($launcherContent.Contains('%PD_ROOT%\install\wezterm\test\wezterm-gui.exe')) `
         'The launcher does not use the managed WezTerm GUI executable.'
     Assert ($launcherContent.Contains('start "" "%PD_ROOT%\install\wezterm\test\wezterm-gui.exe"')) `
@@ -102,6 +121,20 @@ try {
         'The launcher does not forward the optional open directory.'
     Assert ($launcherContent.Contains('set "DEVTOOLS_BASH_EXE=%PD_DEVTOOLS_ROOT%\bin\MSYS2Portable\App\msys64\usr\bin\bash.exe"')) `
         'The launcher does not select d_t Bash for the WezTerm profile.'
+    $startMenuShortcutPath = Join-Path $StartMenuDirectory 'WezTerm d_t.lnk'
+    Assert (Test-Path -LiteralPath $startMenuShortcutPath -PathType Leaf) `
+        'The current-user Start Menu shortcut was not created.'
+    $startMenuShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenuShortcutPath)
+    Assert ([IO.Path]::GetFullPath($startMenuShortcut.TargetPath).Equals(
+        [IO.Path]::GetFullPath($launcher), [StringComparison]::OrdinalIgnoreCase
+    )) `
+        'The Start Menu shortcut does not launch wezterm-dt.cmd.'
+    Assert ([IO.Path]::GetFullPath($startMenuShortcut.WorkingDirectory).Equals(
+        [IO.Path]::GetFullPath($userHome), [StringComparison]::OrdinalIgnoreCase
+    )) `
+        'The Start Menu shortcut does not use the selected d_t home.'
+    Assert ($startMenuShortcut.IconLocation -ceq "$weztermGui,0") `
+        'The Start Menu shortcut does not use the managed WezTerm icon.'
     Assert ($installer.Contains('if not "%~1"=="" goto terminal_setup_wezterm_foreground')) `
         'The managed WezTerm launcher does not preserve synchronous CLI calls.'
     Assert ($installer.Contains('start "" "')) `
@@ -109,14 +142,16 @@ try {
 
     $initialLauncherContent = $launcherContent
     & (Join-Path $repository 'configure-devtools-console.ps1') `
-        -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot
+        -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot `
+        -StartMenuDirectory $StartMenuDirectory
     Assert (([IO.File]::ReadAllText($launcher)) -ceq $initialLauncherContent) `
         'Reconfiguring the same d_t root changed the launcher unexpectedly.'
 
     [IO.File]::WriteAllText($launcher, 'user file')
     try {
         & (Join-Path $repository 'configure-devtools-console.ps1') `
-            -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot
+            -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot `
+            -StartMenuDirectory $StartMenuDirectory
         throw 'Test failed: an unmarked user launcher was overwritten.'
     } catch {
         if ($_.Exception.Message -eq 'Test failed: an unmarked user launcher was overwritten.') { throw }

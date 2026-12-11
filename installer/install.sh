@@ -8,7 +8,6 @@ unset PD_INSTALLER_PARENT
 PD_ROOT_EXPLICIT=0
 PD_USER_HOME="${PD_USER_HOME:-$HOME}"
 PD_REPO="https://github.com/PlamDm/RustifiedGit.git"
-PD_REF="7a2be2ebfa45cfc5be78e788a820ee145953f36b"
 PD_DRY_RUN=0
 PD_ONLY_CODEX=0
 PD_ACTIVATE=0
@@ -22,6 +21,7 @@ PD_TEMP=""
 PD_PACKAGE_DIR=""
 PD_OFFLINE=0
 PD_DOWNLOAD_ONLY=0
+PD_RUSTIFIEDGIT_DEV=0
 PD_TOOLS_EXPLICIT=0
 PD_SELECTION_MODE="${PD_SELECTION_MODE:-all}"
 PD_SELECTED_TOOLS="${PD_SELECTED_TOOLS:-}"
@@ -35,6 +35,10 @@ pd_selected() {
   if [ "$PD_ONLY_CODEX" -eq 1 ]; then
     [ "$pd_id" = codex ]
     return
+  fi
+  if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ] && [ "$pd_id" = git ]; then return 0; fi
+  if [ "$PD_SELECTION_MODE" = explicit ] && [ "$pd_id" = git ]; then
+    case ",$PD_SELECTED_TOOLS," in *,"rustifiedgit",*) return 0 ;; esac
   fi
   [ "$PD_SELECTION_MODE" = explicit ] || return 0
   case ",$PD_SELECTED_TOOLS," in *,"$pd_id",*) return 0 ;; esac
@@ -53,6 +57,7 @@ By default, leaves profiles and persistent PATH unchanged. Source env-extra.sh.
   --package-dir DIR    Read verified archives from a local offline bundle.
   --offline            Never download; missing or corrupted packages fail explicitly.
   --download-only      Prepare a verified archive bundle without installing tools.
+  --rustifiedgit-dev   Clone RustifiedGit and prepare its managed Rust/Git development tools.
   --dry-run            Preview without downloads or filesystem changes.
   --only-codex         Install only the managed Codex CLI.
   --no-activate        Install without changing profiles or persistent PATH.
@@ -62,7 +67,6 @@ By default, leaves profiles and persistent PATH unchanged. Source env-extra.sh.
   --msys2-read-only    Reuse installed MSYS2 packages only; fail for unavailable selections.
   --msys2-root DIR     Select an existing MSYS2 root on Windows.
   --msys2-search-path DIR  Search this folder and its subfolders for MSYS2.
-  --rustifiedgit-ref REF    Compatibility option; only the reviewed locked ref is allowed.
   --platform OS        Preview macos, linux or windows; requires --dry-run.
   -h, --help           Show help.
 
@@ -75,13 +79,14 @@ while [ "$#" -gt 0 ]; do
     --interactive) PD_INTERACTIVE=1; shift ;;
     --offline) PD_OFFLINE=1; shift ;;
     --download-only) PD_DOWNLOAD_ONLY=1; shift ;;
+    --rustifiedgit-dev) PD_RUSTIFIEDGIT_DEV=1; shift ;;
     --dry-run) PD_DRY_RUN=1; shift ;;
     --only-codex) PD_ONLY_CODEX=1; shift ;;
     --no-activate) PD_ACTIVATE=0; shift ;;
     --activate) PD_ACTIVATE=1; shift ;;
     --use-existing-msys2) PD_USE_EXISTING_MSYS2=1; shift ;;
     --msys2-read-only) PD_MSYS2_READ_ONLY=1; shift ;;
-    --root|--tools|--package-dir|--msys2-root|--msys2-search-path|--rustifiedgit-ref|--platform)
+    --root|--tools|--package-dir|--msys2-root|--msys2-search-path|--platform)
       [ "$#" -ge 2 ] && [ -n "$2" ] || die "Missing value for $1."
       case "$1" in
         --root) PD_ROOT="$2"; PD_ROOT_EXPLICIT=1 ;;
@@ -89,7 +94,6 @@ while [ "$#" -gt 0 ]; do
         --package-dir) PD_PACKAGE_DIR="$2" ;;
         --msys2-root) PD_MSYS2_ROOT_ARG="$2" ;;
         --msys2-search-path) PD_MSYS2_SEARCH_PATH_ARG="$2" ;;
-        --rustifiedgit-ref) PD_REF="$2" ;;
         --platform) PD_PREVIEW_OS="$2" ;;
       esac
       shift 2 ;;
@@ -100,8 +104,19 @@ done
 [ "$PD_ONLY_CODEX" -ne 1 ] || [ "$PD_TOOLS_EXPLICIT" -ne 1 ] || die "Choose --only-codex or --tools, not both."
 [ "$PD_INTERACTIVE" -ne 1 ] || [ "$PD_TOOLS_EXPLICIT" -ne 1 ] || die "Choose --interactive or --tools, not both."
 [ "$PD_DOWNLOAD_ONLY" -ne 1 ] || [ "$PD_INTERACTIVE" -ne 1 ] || die "Use --tools, not --interactive, to select an offline bundle."
-[[ "$PD_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "Invalid RustifiedGit ref."
-[ "$PD_REF" = 7a2be2ebfa45cfc5be78e788a820ee145953f36b ] || die "Source overrides require a reviewed locked package recipe."
+if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then
+  [ "$PD_ONLY_CODEX" -ne 1 ] || die "--rustifiedgit-dev cannot be combined with --only-codex."
+  [ "$PD_DOWNLOAD_ONLY" -ne 1 ] || die "--rustifiedgit-dev cannot be combined with --download-only."
+  if [ "$PD_SELECTION_MODE" != explicit ] && [ "$PD_INTERACTIVE" -ne 1 ]; then
+    PD_SELECTION_MODE=explicit
+    PD_SELECTED_TOOLS=git
+  elif [ "$PD_SELECTION_MODE" = explicit ]; then
+    case ",$PD_SELECTED_TOOLS," in *,git,*) ;; *)
+      if [ -n "$PD_SELECTED_TOOLS" ]; then PD_SELECTED_TOOLS="$PD_SELECTED_TOOLS,git"
+      else PD_SELECTED_TOOLS=git; fi ;;
+    esac
+  fi
+fi
 [ "$PD_DRY_RUN" -eq 1 ] || [ -z "$PD_PREVIEW_OS" ] || die "--platform requires --dry-run."
 case "$PD_ROOT" in /*) ;; *) die "--root must be an absolute path." ;; esac
 detect_os() {
@@ -133,6 +148,9 @@ fi
 if [ "$PD_MSYS2_READ_ONLY" -eq 1 ] && [ "$PD_OS" != windows ]; then
   die "--msys2-read-only is only available on Windows."
 fi
+if [ "$PD_DOWNLOAD_ONLY" -eq 1 ] && pd_selected rustifiedgit; then
+  die "RustifiedGit tracks moving origin/main and cannot be captured in a locked download-only bundle; select other tools or install it online."
+fi
 
 if [ "$PD_DRY_RUN" -eq 1 ]; then
   log "Preview only; no downloads or changes."
@@ -156,11 +174,17 @@ if [ "$PD_DRY_RUN" -eq 1 ]; then
   else
     log "Unix packages and dependencies use pinned hashes under $PD_ROOT/install/conda."
   fi
+  if pd_selected rustifiedgit; then
+    log "RustifiedGit is cloned under $PD_ROOT/src/RustifiedGit and built from the latest origin/main commit."
+  fi
   if [ "$PD_ONLY_CODEX" -eq 1 ] || pd_selected codex; then
     log "Codex configuration and state stay under $PD_ROOT/config/codex."
   fi
+  if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then
+    log "RustifiedGit development checkout: $PD_ROOT/src/RustifiedGit; managed Rust/Cargo environment."
+  fi
   if [ "$PD_ACTIVATE" -eq 1 ]; then
-    log "Opt in to registering $PD_ROOT/bin in supported shell PATH settings."
+    log "Opt in to registering managed directories under $PD_ROOT/bin and $PD_ROOT/scripts (depth ${PD_PLAYGROUND_PATH_DEPTH:-1}) in supported PATH settings."
     if [ "$PD_OS" = windows ]; then log "Also update the persistent Windows user PATH for PowerShell/CMD/apps."; fi
   else
     log "Leave profiles and persistent PATH unchanged."
@@ -176,6 +200,7 @@ if [ "$PD_OS" = windows ] && { [ "${PD_MSYS2_READY:-}" != 1 ] || [ "$PD_INTERACT
   if [ "$PD_ACTIVATE" -eq 1 ]; then pd_windows_args+=(-Activate); else pd_windows_args+=(-NoActivate); fi
   if [ "$PD_USE_EXISTING_MSYS2" -eq 1 ]; then pd_windows_args+=(-UseExistingMsys2); fi
   if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then pd_windows_args+=(-Msys2ReadOnly); fi
+  if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then pd_windows_args+=(-RustifiedGitDev); fi
   if [ "$PD_SELECTION_MODE" = explicit ]; then pd_windows_args+=(-Tools "$PD_SELECTED_TOOLS"); fi
   if [ "$PD_OFFLINE" -eq 1 ]; then pd_windows_args+=(-Offline); fi
   if [ "$PD_DOWNLOAD_ONLY" -eq 1 ]; then pd_windows_args+=(-DownloadOnly); fi
@@ -188,7 +213,7 @@ if [ "$PD_OS" = windows ] && { [ "${PD_MSYS2_READY:-}" != 1 ] || [ "$PD_INTERACT
   fi
   exec powershell.exe -NoProfile -NonInteractive -File \
     "$(cygpath -w "$PD_DIR/install.ps1")" -PlaygroundRoot "$(cygpath -w "$PD_ROOT")" \
-    -RustifiedGitRef "$PD_REF" "${pd_windows_args[@]}"
+    "${pd_windows_args[@]}"
 fi
 
 if [ "$PD_INTERACTIVE" -eq 1 ]; then
@@ -205,6 +230,12 @@ if [ "$PD_INTERACTIVE" -eq 1 ]; then
     PD_INSTALL="$PD_ROOT/install"
     PD_BIN="$PD_ROOT/bin"
     pd_show_tool_menu || exit 0
+    if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then
+      case ",$PD_SELECTED_TOOLS," in *,git,*) ;; *)
+        if [ -n "$PD_SELECTED_TOOLS" ]; then PD_SELECTED_TOOLS="$PD_SELECTED_TOOLS,git"
+        else PD_SELECTED_TOOLS=git; fi ;;
+      esac
+    fi
   fi
   if [ -z "$PD_SELECTED_TOOLS" ] && [ "$PD_SELECTION_MODE" = explicit ]; then
     log "No tools selected; nothing was installed."
@@ -315,14 +346,25 @@ register_command() {
   fi
 }
 unregister_command() {
-  local pd_name="$1" pd_launcher="$PD_BIN/$1"
-  if [ -f "$pd_launcher" ] && grep -Fq '# Managed playground launcher.' "$pd_launcher"; then
-    rm -f -- "$pd_launcher"
-  fi
+  local pd_name="$1" pd_launcher pd_legacy_launcher pd_candidate
+  pd_launcher="$(pd_launcher_path "$pd_name")"
+  pd_legacy_launcher="$PD_BIN/$pd_name"
+  for pd_candidate in "$pd_launcher" "$pd_legacy_launcher"; do
+    if [ -f "$pd_candidate" ] && grep -Fq '# Managed playground launcher.' "$pd_candidate"; then
+      rm -f -- "$pd_candidate"
+    fi
+  done
   if [ "$PD_OS" = windows ] && [ -f "$PD_TEMP/windows-commands.previous.tsv" ] &&
       awk -F '\t' -v name="$pd_name" '$1 == name { found = 1 } END { exit !found }' \
         "$PD_TEMP/windows-commands.previous.tsv"; then
-    rm -f -- "$PD_BIN/$pd_name.cmd"
+    for pd_candidate in "$pd_launcher.cmd" "$PD_BIN/$pd_name.cmd"; do
+      if [ -f "$pd_candidate" ] &&
+         { grep -Fq 'rem Managed by terminal-setup.' "$pd_candidate" ||
+           { grep -Fq 'for %%I in ("%~dp0..") do set "PD_ROOT=%%~fI"' "$pd_candidate" &&
+             grep -Fq 'set "PD_PLAYGROUND_ROOT=%PD_ROOT%"' "$pd_candidate"; }; }; then
+        rm -f -- "$pd_candidate"
+      fi
+    done
   fi
 }
 register_available_command() {
@@ -361,8 +403,9 @@ if [ "$PD_OS" != windows ] &&
   install_portable_unix_tools
 fi
 if pd_selected rustifiedgit; then
-  if [ "$PD_OS" = windows ]; then install_rustifiedgit; else install_portable_rustifiedgit_unix; fi
+  install_rustifiedgit
 fi
+if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then pd_install_rustifiedgit_dev; fi
 if [ "$PD_OS" = windows ] && pd_selected yazi; then install_portable_yazi_windows; fi
 if pd_selected codex; then install_codex; fi
 if [ "$PD_DOWNLOAD_ONLY" -eq 1 ]; then
@@ -441,13 +484,41 @@ if pd_selected yazi; then
   for pd_config in keymap.toml yazi.toml; do
     if [ ! -e "$PD_ROOT/config/yazi/$pd_config" ]; then cp "$PD_DIR/yazi/$pd_config" "$PD_ROOT/config/yazi/$pd_config"; fi
   done
+  pd_yazi_history_script="$PD_ROOT/config/yazi/scripts/open-rsgit-file-history.ps1"
+  if [ ! -e "$pd_yazi_history_script" ] && [ ! -L "$pd_yazi_history_script" ]; then
+    mkdir -p "$(dirname "$pd_yazi_history_script")"
+    cp "$PD_DIR/templates/yazi/scripts/open-rsgit-file-history.ps1" "$pd_yazi_history_script"
+  fi
+  pd_yazi_notepadpp_script="$PD_ROOT/config/yazi/scripts/open-notepadpp.ps1"
+  if [ ! -e "$pd_yazi_notepadpp_script" ] && [ ! -L "$pd_yazi_notepadpp_script" ]; then
+    mkdir -p "$(dirname "$pd_yazi_notepadpp_script")"
+    cp "$PD_DIR/templates/yazi/scripts/open-notepadpp.ps1" "$pd_yazi_notepadpp_script"
+  fi
+  pd_yazi_graph_worker="$PD_ROOT/bin/rustifiedgit/rsgit-warm-commit-graph.ps1"
+  pd_yazi_graph_legacy="$PD_ROOT/bin/rsgit-warm-commit-graph.ps1"
+  if [ -e "$pd_yazi_graph_legacy" ] || [ -L "$pd_yazi_graph_legacy" ]; then
+    [ ! -L "$pd_yazi_graph_legacy" ] && [ -f "$pd_yazi_graph_legacy" ] ||
+      die "Refusing to migrate an unsupported Yazi helper: $pd_yazi_graph_legacy."
+    if [ -e "$pd_yazi_graph_worker" ] || [ -L "$pd_yazi_graph_worker" ]; then
+      cmp -s "$pd_yazi_graph_legacy" "$pd_yazi_graph_worker" ||
+        die "Both legacy and grouped Yazi helpers exist with different contents."
+      rm -f -- "$pd_yazi_graph_legacy"
+    else
+      mkdir -p "$(dirname "$pd_yazi_graph_worker")"
+      mv "$pd_yazi_graph_legacy" "$pd_yazi_graph_worker"
+    fi
+  fi
+  if [ ! -e "$pd_yazi_graph_worker" ] && [ ! -L "$pd_yazi_graph_worker" ]; then
+    mkdir -p "$(dirname "$pd_yazi_graph_worker")"
+    cp "$PD_DIR/templates/yazi/scripts/rsgit-warm-commit-graph.ps1" "$pd_yazi_graph_worker"
+  fi
 fi
 if pd_selected wezterm && [ ! -e "$PD_ROOT/config/wezterm/wezterm.lua" ]; then
   cp "$PD_DIR/wezterm.lua" "$PD_ROOT/config/wezterm/wezterm.lua"
 fi
 if [ "$PD_OS" = windows ]; then mv "$PD_TEMP/windows-commands.tsv" "$PD_ROOT/state/windows-commands.tsv"; fi
 if [ "$PD_ACTIVATE" -eq 1 ]; then pd_register_path; fi
-if pd_selected codex; then "$PD_BIN/codex" --version; fi
+if pd_selected codex; then "$(pd_launcher_path codex)" --version; fi
 if [ "$PD_ACTIVATE" -eq 1 ]; then
   log "Ready. Restart existing terminals/apps to inherit $PD_BIN."
 else

@@ -12,12 +12,11 @@ param(
     [string] $PackageDirectory,
     [switch] $Offline,
     [switch] $DownloadOnly,
+    [switch] $RustifiedGitDev,
     [ValidatePattern('^[A-Za-z]:[\\/][A-Za-z0-9._\\/-]+$')]
     [string] $Msys2Root,
     [string] $Msys2SearchPath,
-    [string] $PlaygroundRoot,
-    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._/-]*$')]
-    [string] $RustifiedGitRef = '7a2be2ebfa45cfc5be78e788a820ee145953f36b'
+    [string] $PlaygroundRoot
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -35,7 +34,8 @@ if ($PlaygroundRoot -eq [IO.Path]::GetPathRoot($PlaygroundRoot).TrimEnd('\', '/'
 }
 if ($Activate -and $NoActivate) { throw 'Choose either -Activate or -NoActivate.' }
 if ($DownloadOnly -and $Interactive) { throw 'Use -Tools, not -Interactive, to select an offline bundle.' }
-if ($RustifiedGitRef -ne '7a2be2ebfa45cfc5be78e788a820ee145953f36b') { throw 'Source overrides are not permitted in locked package mode. Review and update the package recipe instead.' }
+if ($RustifiedGitDev -and $OnlyCodex) { throw 'RustifiedGit development cannot be combined with -OnlyCodex.' }
+if ($RustifiedGitDev -and $DownloadOnly) { throw 'RustifiedGit development requires a source checkout and cannot use -DownloadOnly.' }
 $NoActivate = -not $Activate
 $installRoot = Join-Path $PlaygroundRoot 'install'
 $binDirectory = Join-Path $PlaygroundRoot 'bin'
@@ -44,8 +44,31 @@ $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
 $msysRoot = Join-Path $installRoot 'msys2'
 $headers = @{ 'User-Agent' = 'terminal-setup'; 'Accept' = 'application/vnd.github+json' }
 $selectedTools = @($Tools | ForEach-Object { $_.Split(',') })
+if ($RustifiedGitDev -and -not $PSBoundParameters.ContainsKey('Tools') -and -not $Interactive) {
+    $selectedTools = @('git')
+} elseif ($RustifiedGitDev -and $selectedTools -notcontains 'git') {
+    $selectedTools += 'git'
+}
 . (Join-Path $PSScriptRoot 'lib\interactive.ps1')
 . (Join-Path $PSScriptRoot 'lib\packages.ps1')
+$launcherGroups = @{}
+$binLayoutPath = Join-Path $PSScriptRoot 'lib\bin-layout.tsv'
+foreach ($line in [IO.File]::ReadAllLines($binLayoutPath)) {
+    if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
+    $parts = $line.Split([char]9, 2)
+    if ($parts.Count -ne 2 -or $parts[0] -notmatch '^[A-Za-z0-9+_-]+$' -or
+        $parts[1] -notmatch '^[A-Za-z0-9+_-]+$' -or $launcherGroups.ContainsKey($parts[0])) {
+        throw "Invalid or duplicate bin layout entry in $binLayoutPath."
+    }
+    $launcherGroups[$parts[0]] = $parts[1]
+}
+function Get-PDCommandGroup {
+    param([string] $Name)
+    if (-not $launcherGroups.ContainsKey($Name)) {
+        throw "No tool directory is defined for command '$Name'."
+    }
+    return $launcherGroups[$Name]
+}
 if ($Tools.Count -and $OnlyCodex) { throw 'Choose -Tools or -OnlyCodex, not both.' }
 if ($PSBoundParameters.ContainsKey('Tools') -and $selectedTools.Count -eq 0) { throw '-Tools must select at least one tool.' }
 if ($Tools.Count -and $Interactive) { throw 'Choose -Tools or -Interactive, not both.' }
@@ -75,10 +98,13 @@ function Copy-PDWindowsRuntimeHelpers {
     }
 }
 function Resolve-PDSelectedTools {
-    param([string[]] $SelectedTools)
+    param([string[]] $SelectedTools, [switch] $RustifiedGitDev)
     $resolved = @($SelectedTools)
     if ($resolved -contains 'copilot' -and $resolved -notcontains 'pwsh') {
         $resolved += 'pwsh'
+    }
+    if (($RustifiedGitDev -or $resolved -contains 'rustifiedgit') -and $resolved -notcontains 'git') {
+        $resolved += 'git'
     }
     return $resolved
 }
@@ -322,7 +348,7 @@ function ConvertTo-Msys2Path {
     return $converted
 }
 function Initialize-Msys2 {
-    param([bool] $PreserveInstalled, [bool] $ReadOnly = $false)
+    param([bool] $PreserveInstalled, [bool] $ReadOnly = $false, [bool] $RustifiedGitDev = $false)
     $bash = Join-Path $msysRoot 'usr\bin\bash.exe'
     $env:PD_MSYS2_PRESERVE_INSTALLED = if ($PreserveInstalled) { '1' } else { '0' }
     $env:PD_MSYS2_READ_ONLY = if ($ReadOnly) { '1' } else { '0' }
@@ -336,11 +362,11 @@ function Initialize-Msys2 {
     if ($PreserveInstalled -and $ReadOnly) {
         Write-Host '[playground] Reusing MSYS2 read-only; selected unavailable tools will fail explicitly.'
     } elseif ($PreserveInstalled) {
-        Install-PDLockedMsys2Packages
+        Install-PDLockedMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev
     } else {
         Invoke-Checked -Program $bash -Arguments @('--noprofile', '--norc', '-c',
             '/usr/bin/pacman-key --init && /usr/bin/pacman-key --populate msys2; result=$?; GNUPGHOME=/etc/pacman.d/gnupg /usr/bin/gpgconf --kill all; exit $result')
-        Install-PDLockedMsys2Packages
+        Install-PDLockedMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev
     }
     $env:PD_MSYS2_PACKAGES_READY = '1'
 }
@@ -426,7 +452,49 @@ public static class PdFileIdentity {
 }
 function Write-WindowsLaunchers {
     $manifest = Join-Path $PlaygroundRoot 'state\windows-commands.tsv'
-    foreach ($line in [IO.File]::ReadAllLines($manifest)) {
+    $commandLines = [IO.File]::ReadAllLines($manifest)
+    foreach ($line in $commandLines) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $parts = $line.Split([char]9, 2)
+        if ($parts.Count -ne 2 -or $parts[0] -notmatch '^[A-Za-z0-9+_-]+$') {
+            throw 'Invalid Windows command manifest entry; no launcher was written for it.'
+        }
+        [IO.Directory]::CreateDirectory((Join-Path $binDirectory (Get-PDCommandGroup $parts[0]))) | Out-Null
+    }
+    $managedPathEntries = @(Get-PDManagedPathEntries)
+    $launcherGroupPaths = @($launcherGroups.Values | Sort-Object -Unique | ForEach-Object {
+        Join-Path $binDirectory $_
+    })
+    $launcherSearchPath = (@($managedPathEntries + $launcherGroupPaths + @(
+        (Join-Path $msysRoot 'ucrt64\bin'),
+        (Join-Path $msysRoot 'usr\bin')
+    ) | Select-Object -Unique) -join ';')
+    $hasWezTerm = @($commandLines | ForEach-Object {
+        $parts = $_.Split([char]9, 2)
+        if ($parts.Count -eq 2 -and $parts[0] -ceq 'wezterm') { $_ }
+    }).Count -gt 0
+    if ($hasWezTerm) {
+        $legacyLauncher = Join-Path $binDirectory 'wezterm.cmd'
+        $nestedLauncher = Join-Path $binDirectory 'wezterm\wezterm.cmd'
+        if (Test-Path -LiteralPath $legacyLauncher) {
+            if (-not (Test-Path -LiteralPath $legacyLauncher -PathType Leaf)) {
+                throw "A directory blocks the managed WezTerm launcher migration: $legacyLauncher"
+            }
+            $legacyContent = [IO.File]::ReadAllText($legacyLauncher)
+            $isManagedLauncher = $legacyContent.Contains('rem Managed by terminal-setup.') -or
+                ($legacyContent.Contains('set "PD_PLAYGROUND_ROOT=%PD_ROOT%"') -and
+                    $legacyContent.Contains('--config-file "%PD_ROOT%\config\wezterm\wezterm.lua"'))
+            if (-not $isManagedLauncher) {
+                throw "Refusing to migrate an unmanaged WezTerm launcher: $legacyLauncher"
+            }
+            if (Test-Path -LiteralPath $nestedLauncher) {
+                throw "Both legacy and grouped WezTerm launchers exist; no file was changed: $nestedLauncher"
+            }
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $nestedLauncher)) | Out-Null
+            Move-Item -LiteralPath $legacyLauncher -Destination $nestedLauncher
+        }
+    }
+    foreach ($line in $commandLines) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         $parts = $line.Split([char]9, 2)
         if ($parts.Count -ne 2 -or $parts[0] -notmatch '^[A-Za-z0-9+_-]+$' -or $parts[1] -match '[%"\r\n]') {
@@ -440,12 +508,46 @@ function Write-WindowsLaunchers {
             -not $target.StartsWith([IO.Path]::GetFullPath($msysRoot).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
             throw "Windows command target escapes the managed root/MSYS2: $target"
         }
+        $launcherGroup = Get-PDCommandGroup $name
+        $launcherDirectory = Join-Path $binDirectory $launcherGroup
+        $launcherFile = Join-Path $launcherDirectory ($name + '.cmd')
+        $legacyLauncher = Join-Path $binDirectory ($name + '.cmd')
+        $migratedLauncher = $false
+        if (-not [IO.Path]::GetFullPath($legacyLauncher).Equals(
+            [IO.Path]::GetFullPath($launcherFile), [StringComparison]::OrdinalIgnoreCase
+        ) -and (Test-Path -LiteralPath $legacyLauncher)) {
+            if (-not (Test-Path -LiteralPath $legacyLauncher -PathType Leaf)) {
+                throw "A directory blocks the managed launcher migration: $legacyLauncher"
+            }
+            $legacyContent = [IO.File]::ReadAllText($legacyLauncher)
+            $isManagedLauncher = $legacyContent.Contains('rem Managed by terminal-setup.') -or
+                ($legacyContent.Contains('for %%I in ("%~dp0..") do set "PD_ROOT=%%~fI"') -and
+                    $legacyContent.Contains('set "PD_PLAYGROUND_ROOT=%PD_ROOT%"'))
+            if (-not $isManagedLauncher) {
+                throw "Refusing to migrate an unmanaged launcher: $legacyLauncher"
+            }
+            if (Test-Path -LiteralPath $launcherFile) {
+                throw "Both legacy and grouped launchers exist; no file was changed: $launcherFile"
+            }
+            [IO.Directory]::CreateDirectory($launcherDirectory) | Out-Null
+            Move-Item -LiteralPath $legacyLauncher -Destination $launcherFile
+            $migratedLauncher = $true
+        }
+        if (Test-Path -LiteralPath $launcherFile) {
+            if (-not (Test-Path -LiteralPath $launcherFile -PathType Leaf)) {
+                throw "A directory blocks the managed launcher: $launcherFile"
+            }
+            if (-not $migratedLauncher -and
+                -not [IO.File]::ReadAllText($launcherFile).Contains('rem Managed by terminal-setup.')) {
+                throw "Refusing to overwrite an existing user launcher: $launcherFile"
+            }
+        }
         $lines = @(
             '@echo off', 'setlocal', 'set "MSYSTEM=UCRT64"',
             'set "CHERE_INVOKING=1"', 'set "MSYS2_PATH_TYPE=inherit"',
             'set "PD_PLAYGROUND_ROOT=%PD_ROOT%"',
             ('set "PD_MSYS2_ROOT=' + $msysRoot + '"'),
-            ('set "PATH=' + $binDirectory + ';' + $msysRoot + '\ucrt64\bin;' + $msysRoot + '\usr\bin;%PATH%"'),
+            ('set "PATH=' + $launcherSearchPath + ';%PATH%"'),
             ('set "XDG_CONFIG_HOME=' + $configDirectory + '"'),
             ('set "XDG_CACHE_HOME=' + $cacheDirectory + '"'),
             ('set "XDG_DATA_HOME=' + $PlaygroundRoot + '\state\data"'),
@@ -459,7 +561,12 @@ function Write-WindowsLaunchers {
             $lines += @(
                 'if not defined PD_DEVTOOLS_ROOT if exist "%PD_ROOT%\config\path\devtools-root.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-root.txt") do set "PD_DEVTOOLS_ROOT=%%I"',
                 'if not defined PD_DEVTOOLS_HOME if exist "%PD_ROOT%\config\path\devtools-home.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-home.txt") do set "PD_DEVTOOLS_HOME=%%I"',
-                'if defined PD_DEVTOOLS_HOME set "HOME=%PD_DEVTOOLS_HOME%"',
+                'if not defined PD_DEVTOOLS_HOME echo terminal-setup: configured d_t home is unavailable for RustifiedGit. 1>&2',
+                'if not defined PD_DEVTOOLS_HOME exit /b 1',
+                'if not exist "%PD_DEVTOOLS_HOME%\.gitconfig" echo terminal-setup: Git config is missing from the configured d_t home. 1>&2',
+                'if not exist "%PD_DEVTOOLS_HOME%\.gitconfig" exit /b 1',
+                'set "HOME=%PD_DEVTOOLS_HOME%"',
+                'set "GIT_CONFIG_GLOBAL=%PD_DEVTOOLS_HOME%\.gitconfig"',
                 'if defined PD_DEVTOOLS_ROOT if exist "%PD_DEVTOOLS_ROOT%\bin\PortableGit\cmd\git.exe" set "PATH=%PD_DEVTOOLS_ROOT%\bin\PortableGit\cmd;%PATH%"'
             )
         }
@@ -491,6 +598,20 @@ function Write-WindowsLaunchers {
             'yazi' {
                 $lines += 'call "%PD_ROOT%\set-yazi-config-home.cmd"'
                 $lines += 'if errorlevel 1 exit /b 1'
+                $lines += @(
+                    'if not defined PD_DEVTOOLS_ROOT if exist "%PD_ROOT%\config\path\devtools-root.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-root.txt") do set "PD_DEVTOOLS_ROOT=%%I"',
+                    'if defined PD_DEVTOOLS_ROOT if exist "%PD_DEVTOOLS_ROOT%\bin\BC4\BCompare.exe" set "PATH=%PD_DEVTOOLS_ROOT%\bin\BC4;%PATH%"',
+                    'if defined PD_DEVTOOLS_ROOT if exist "%PD_DEVTOOLS_ROOT%\bin\zc_odx_creator\HexView\Application\hexview.exe" set "PATH=%PD_DEVTOOLS_ROOT%\bin\zc_odx_creator\HexView\Application;%PATH%"',
+                    'if defined PD_DEVTOOLS_ROOT if exist "%PD_DEVTOOLS_ROOT%\bin\ArxmlVisualiser\bin\ARXML Visualizer.exe" set "PATH=%PD_DEVTOOLS_ROOT%\bin\ArxmlVisualiser\bin;%PATH%"',
+                    'if exist "%ProgramFiles%\Wireshark\Wireshark.exe" set "PATH=%ProgramFiles%\Wireshark;%PATH%"',
+                    'if exist "%ProgramFiles(x86)%\Wireshark\Wireshark.exe" set "PATH=%ProgramFiles(x86)%\Wireshark;%PATH%"',
+                    'if exist "%ProgramFiles%\HxD\HxD.exe" set "PATH=%ProgramFiles%\HxD;%PATH%"',
+                    'if exist "%ProgramFiles(x86)%\HxD\HxD.exe" set "PATH=%ProgramFiles(x86)%\HxD;%PATH%"',
+                    'for /d %%I in ("%ProgramFiles%\SEGGER\JLink_*") do if exist "%%~fI\JFlash.exe" set "PATH=%%~fI;%PATH%"',
+                    'for /d %%I in ("%ProgramFiles(x86)%\SEGGER\JLink_*") do if exist "%%~fI\JFlash.exe" set "PATH=%%~fI;%PATH%"',
+                    'for /d %%I in ("%ProgramFiles%\Renesas Electronics\Programming Tools\Renesas Flash Programmer V*") do if exist "%%~fI\RFPV3.exe" set "PATH=%%~fI;%PATH%"',
+                    'for /d %%I in ("%ProgramFiles(x86)%\Renesas Electronics\Programming Tools\Renesas Flash Programmer V*") do if exist "%%~fI\RFPV3.exe" set "PATH=%%~fI;%PATH%"'
+                )
                 $lines += 'set "YAZI_CACHE_HOME=' + $cacheDirectory + '\yazi"'
                 $lines += 'set "YAZI_STATE_HOME=' + $PlaygroundRoot + '\state\yazi"'
                 $lines += 'set "XDG_RUNTIME_DIR=' + $PlaygroundRoot + '\tmp"'
@@ -548,9 +669,12 @@ function Write-WindowsLaunchers {
             $lines += 'exit /b %errorlevel%'
         }
         $lines = @($lines | ForEach-Object { $_.Replace($PlaygroundRoot.TrimEnd('\'), '%PD_ROOT%') })
-        $lines = @('@echo off', 'setlocal', 'for %%I in ("%~dp0..") do set "PD_ROOT=%%~fI"') + $lines
+        [IO.Directory]::CreateDirectory($launcherDirectory) | Out-Null
+        $rootLine = 'for %%I in ("%~dp0..\..") do set "PD_ROOT=%%~fI"'
+        $launcherHeader = @('@echo off', 'rem Managed by terminal-setup.', 'setlocal', $rootLine)
+        $lines = $launcherHeader + $lines
         [IO.File]::WriteAllText(
-            (Join-Path $binDirectory ($name + '.cmd')),
+            $launcherFile,
             ($lines -join [Environment]::NewLine) + [Environment]::NewLine,
             [Text.UTF8Encoding]::new($false)
         )
@@ -559,16 +683,31 @@ function Write-WindowsLaunchers {
 
 function Write-YaziIntegrationLaunchers {
     foreach ($item in @(
-        @{ Name = 'fzf-yazi.cmd'; Script = 'open-with-fzf.ps1' },
-        @{ Name = 'copilot-yazi.cmd'; Script = 'open-copilot-tab.ps1' },
-        @{ Name = 'copilot-yazi-bash.cmd'; Script = 'open-copilot-bash.ps1' }
+        @{ Name = 'fzf-yazi.cmd'; Command = 'fzf-yazi'; Script = 'open-with-fzf.ps1' },
+        @{ Name = 'notepadpp-yazi.cmd'; Command = 'notepad++'; Script = 'open-notepadpp.ps1' },
+        @{ Name = 'rsgit-fh-yazi.cmd'; Command = 'rsgit-fh-yazi'; Script = 'open-rsgit-file-history.ps1' },
+        @{ Name = 'copilot-yazi.cmd'; Command = 'copilot-yazi'; Script = 'open-copilot-tab.ps1' },
+        @{ Name = 'copilot-yazi-bash.cmd'; Command = 'copilot-yazi-bash'; Script = 'open-copilot-bash.ps1' }
     )) {
-        $path = Join-Path $binDirectory $item.Name
+        $launcherDirectory = Join-Path $binDirectory (Get-PDCommandGroup $item.Command)
+        $path = Join-Path $launcherDirectory $item.Name
+        $legacyPath = Join-Path $binDirectory $item.Name
+        if (Test-Path -LiteralPath $legacyPath) {
+            if (-not (Test-Path -LiteralPath $legacyPath -PathType Leaf) -or
+                -not [IO.File]::ReadAllText($legacyPath).Contains('rem Managed by terminal-setup.')) {
+                throw "Refusing to migrate an unmanaged Yazi launcher: $legacyPath"
+            }
+            if (Test-Path -LiteralPath $path) {
+                throw "Both legacy and grouped Yazi launchers exist; no file was changed: $path"
+            }
+            [IO.Directory]::CreateDirectory($launcherDirectory) | Out-Null
+            Move-Item -LiteralPath $legacyPath -Destination $path
+        }
         $content = @(
             '@echo off',
             'rem Managed by terminal-setup.',
             'setlocal',
-            'for %%I in ("%~dp0..") do set "PD_ROOT=%%~fI"',
+            'for %%I in ("%~dp0..\..") do set "PD_ROOT=%%~fI"',
             'set "PD_PLAYGROUND_ROOT=%PD_ROOT%"',
             'call "%PD_ROOT%\set-yazi-config-home.cmd"',
             'if errorlevel 1 exit /b 1',
@@ -614,14 +753,79 @@ msys2_root = (msys2_root or (root .. '/install/msys2')):gsub('\\', '/')
     $content = $content.Replace("root .. '/install/msys2/usr/bin;'", "msys2_root .. '/usr/bin;'")
     [IO.File]::WriteAllText($configPath, $content, [Text.UTF8Encoding]::new($false))
 }
+function Get-PDManagedPathEntries {
+    $depthText = if ([string]::IsNullOrWhiteSpace($env:PD_PLAYGROUND_PATH_DEPTH)) {
+        '1'
+    } else { $env:PD_PLAYGROUND_PATH_DEPTH }
+    $depth = 0
+    if ($depthText -notmatch '^\d+$' -or
+        -not [int]::TryParse($depthText, [ref]$depth)) {
+        throw 'terminal-setup: PD_PLAYGROUND_PATH_DEPTH must be a non-negative integer.'
+    }
+
+    $paths = [Collections.Generic.List[string]]::new()
+    $paths.Add($binDirectory)
+    $searchRoots = @()
+    $scriptsDirectory = Join-Path $PlaygroundRoot 'scripts'
+    if (Test-Path -LiteralPath $scriptsDirectory -PathType Container) {
+        $paths.Add($scriptsDirectory)
+        $searchRoots += $scriptsDirectory
+    }
+    $searchRoots += $binDirectory
+    foreach ($searchRoot in $searchRoots) {
+        $frontier = @($searchRoot)
+        for ($level = 1; $level -le $depth; $level++) {
+            $children = @(
+                $frontier |
+                    ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Force } |
+                    Where-Object {
+                        $_.Name -ne '__pycache__' -and
+                            -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                    } |
+                    Sort-Object -Property FullName
+            )
+            foreach ($child in $children) { $paths.Add($child.FullName) }
+            $frontier = @($children | ForEach-Object { $_.FullName })
+        }
+    }
+    if ([IO.Path]::PathSeparator -eq ';' -and
+        -not [string]::IsNullOrWhiteSpace($env:PD_GHS_COMPDB_ROOT)) {
+        if (-not [IO.Path]::IsPathRooted($env:PD_GHS_COMPDB_ROOT)) {
+            throw 'PD_GHS_COMPDB_ROOT must be an absolute path.'
+        }
+        $ghsCompdbRoot = [IO.Path]::GetFullPath($env:PD_GHS_COMPDB_ROOT)
+        if (-not (Test-Path -LiteralPath $ghsCompdbRoot -PathType Container)) {
+            throw "PD_GHS_COMPDB_ROOT is not an existing directory: $ghsCompdbRoot"
+        }
+        $paths.Add($ghsCompdbRoot)
+    }
+    return $paths.ToArray()
+}
+
+function Test-PDManagedPathEntry {
+    param([string] $Entry, [string[]] $ManagedEntries)
+    if ([string]::IsNullOrWhiteSpace($Entry)) { return $false }
+    $normalizedEntry = $Entry.Replace('/', '\').TrimEnd([char[]]'\/')
+    foreach ($managedEntry in $ManagedEntries) {
+        $normalizedManagedEntry = $managedEntry.Replace('/', '\').TrimEnd([char[]]'\/')
+        if ([string]::Equals($normalizedEntry, $normalizedManagedEntry, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Register-WindowsPath {
+    $managedEntries = @(Get-PDManagedPathEntries)
     $previous = [Environment]::GetEnvironmentVariable('Path', 'User')
     $backup = Join-Path $PlaygroundRoot 'config\path\windows-user-path.before.txt'
     if (-not (Test-Path -LiteralPath $backup)) { [IO.File]::WriteAllText($backup, [string]$previous) }
-    $entries = @($previous -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $binDirectory.TrimEnd('\') })
-    [Environment]::SetEnvironmentVariable('Path', (@($binDirectory) + $entries -join ';'), 'User')
-    $env:Path = (@($binDirectory) + @($env:Path -split ';' | Where-Object {
-        $_ -and $_.TrimEnd('\') -ine $binDirectory.TrimEnd('\')
+    $entries = @($previous -split ';' | Where-Object {
+        $_ -and -not (Test-PDManagedPathEntry $_ $managedEntries)
+    })
+    [Environment]::SetEnvironmentVariable('Path', (@($managedEntries) + $entries -join ';'), 'User')
+    $env:Path = (@($managedEntries) + @($env:Path -split ';' | Where-Object {
+        $_ -and -not (Test-PDManagedPathEntry $_ $managedEntries)
     }) -join ';')
     if (-not ('PdPlaygroundEnvironment' -as [type])) {
         Add-Type @'
@@ -640,16 +844,23 @@ public static class PdPlaygroundEnvironment {
         [IntPtr]0xffff, 0x1a, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result
     ) | Out-Null
 }
-$selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools)
+$selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools -RustifiedGitDev:$RustifiedGitDev)
+if ($DownloadOnly -and (Test-PDSelected rustifiedgit)) {
+    throw 'RustifiedGit tracks moving origin/main and cannot be captured in a locked download-only bundle; select other tools or install it online.'
+}
 if ($DryRun) {
     Write-Host "[playground] Preview only; root: $PlaygroundRoot"
     $plan = @((Get-PDInteractiveCatalog -Platform windows) | Where-Object { Test-PDSelected $_.Id })
     if ($Interactive) { Write-Host '[playground] Tools will be selected interactively.' }
     else { Write-Host ('[playground] Selected tools and dependencies: ' + ($plan.Id -join ', ')) }
     Write-Host "[playground] Use private MSYS2 in $msysRoot unless reuse is explicitly requested."
-    Write-Host '[playground] Install missing tools from hash-locked local archives; no rolling updates or custom certificates.'
-    if ((Test-PDSelected yazi) -or (Test-PDSelected rustifiedgit)) {
-        Write-Host '[playground] Build selected missing Yazi/RustifiedGit from locked offline-vendored sources.'
+    Write-Host '[playground] Install locked tools from verified local archives; no custom certificates.'
+    if ($RustifiedGitDev) {
+        Write-Host "[playground] Clone RustifiedGit into $(Join-Path $PlaygroundRoot 'src\RustifiedGit') and prepare its development toolchain."
+    }
+    if (Test-PDSelected yazi) { Write-Host '[playground] Build Yazi from its locked offline-vendored source.' }
+    if (Test-PDSelected rustifiedgit) {
+        Write-Host "[playground] Clone/update RustifiedGit at $(Join-Path $PlaygroundRoot 'src\RustifiedGit') and build the latest origin/main commit from a clean snapshot."
     }
     if ($DownloadOnly) {
         Write-Host "[playground] Verify an offline bundle in $cacheDirectory without installing tools or profiles."
@@ -670,10 +881,10 @@ if ($DownloadOnly) {
         if (Test-PDSelected $id) { $ids += $id }
     }
     if (Test-PDSelected wezterm) { $ids += 'font' }
-    foreach ($feature in @('yazi', 'rustifiedgit')) { if (Test-PDSelected $feature) { $ids += $feature + '-source' } }
+    if (Test-PDSelected yazi) { $ids += 'yazi-source' }
     $downloads = @()
     foreach ($id in $ids) { $package = Get-PDPackage $id; $downloads += [pscustomobject]@{Url = $package.Url; Sha256 = $package.Sha256} }
-    $downloads += @(Get-PDMsys2Packages | Sort-Object Name -Unique)
+    $downloads += @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev | Sort-Object Name -Unique)
     foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'packages\crates.windows-x64.tsv'))) {
         if (-not $line -or $line.StartsWith('#')) { continue }
         $parts = $line.Split([char]9)
@@ -744,12 +955,13 @@ if ($Interactive -and $msys2.PreserveInstalled -and -not $Msys2ReadOnly -and -no
     if ($answer -notmatch '^(?i:n|no)$') { $Msys2ReadOnly = $true }
 }
 if ($Interactive -and -not $OnlyCodex) {
-    $selection = Show-PDToolSelectionMenu -PlaygroundRoot $PlaygroundRoot -MsysRoot $msysRoot -Msys2ReadOnly $Msys2ReadOnly
+    $selection = Show-PDToolSelectionMenu -PlaygroundRoot $PlaygroundRoot -MsysRoot $msysRoot `
+        -Msys2ReadOnly $Msys2ReadOnly -RustifiedGitDev:$RustifiedGitDev
     if ($null -eq $selection) {
         Write-Host '[playground] Installation cancelled.'
         exit 0
     }
-    $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selection)
+    $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selection -RustifiedGitDev:$RustifiedGitDev)
     if ($selectedTools.Count -eq 0) {
         Write-Host '[playground] No tools selected; nothing was installed.'
         exit 0
@@ -766,7 +978,7 @@ $msysConfigRoot = if ($msysRoot.StartsWith($PlaygroundRoot.TrimEnd('\') + '\', [
     $msysRoot.Substring($PlaygroundRoot.TrimEnd('\').Length + 1).Replace('\', '/')
 } else { $msysRoot }
 [IO.File]::WriteAllText((Join-Path $configDirectory 'path\msys2-root.txt'), $msysConfigRoot + [Environment]::NewLine)
-$environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE', 'PD_PWSH_EXE', 'PD_YAZI_SOURCE', 'PD_RUSTIFIEDGIT_SOURCE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'PD_USER_HOME', 'BASH_ENV', 'PATH')
+$environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_RUSTIFIEDGIT_DEV', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE', 'PD_PWSH_EXE', 'PD_YAZI_SOURCE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'PD_USER_HOME', 'BASH_ENV', 'PATH')
 $savedEnvironment = @{}
 $buildSources = @()
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
@@ -775,22 +987,19 @@ try {
     $env:CHERE_INVOKING = '1'
     $env:MSYS2_PATH_TYPE = 'inherit'
     $env:PD_MSYS2_READY = '1'
-    $env:PD_SELECTION_MODE = if ($Interactive -or $Tools.Count) { 'explicit' } else { 'all' }
+    $env:PD_SELECTION_MODE = if ($Interactive -or $selectedTools.Count) { 'explicit' } else { 'all' }
     $env:PD_SELECTED_TOOLS = $selectedTools -join ','
+    $env:PD_RUSTIFIEDGIT_DEV = if ($RustifiedGitDev) { '1' } else { '0' }
     $env:TEMP = Join-Path $PlaygroundRoot 'tmp'
     $env:TMP = $env:TEMP
     Install-Msys2
     $bash = Join-Path $msysRoot 'usr\bin\bash.exe'
-    Initialize-Msys2 -PreserveInstalled $msys2.PreserveInstalled -ReadOnly $Msys2ReadOnly
+    Initialize-Msys2 -PreserveInstalled $msys2.PreserveInstalled -ReadOnly $Msys2ReadOnly `
+        -RustifiedGitDev:$RustifiedGitDev
     if ((Test-PDSelected yazi) -and -not (Test-Path -LiteralPath (Join-Path $installRoot 'yazi\bin\yazi.exe'))) {
         $source = Prepare-PDWindowsBuild yazi
         $buildSources += $source
         $env:PD_YAZI_SOURCE = ConvertTo-Msys2Path $source
-    }
-    if ((Test-PDSelected rustifiedgit) -and -not (Test-Path -LiteralPath (Join-Path $installRoot 'rustifiedgit\bin\rustifiedgit.exe'))) {
-        $source = Prepare-PDWindowsBuild rustifiedgit
-        $buildSources += $source
-        $env:PD_RUSTIFIEDGIT_SOURCE = ConvertTo-Msys2Path $source
     }
     if (Test-PDSelected 'wezterm') {
         $env:PD_WEZTERM_EXE = Install-ZipTool -Repo 'wezterm/wezterm' -Pattern '^WezTerm-windows-.*\.zip$' -Name 'wezterm' -Executable 'wezterm.exe'
@@ -810,9 +1019,11 @@ try {
     $unixMsysRoot = ConvertTo-Msys2Path -Path $msysRoot
     $unixScript = ConvertTo-Msys2Path -Path (Join-Path $PSScriptRoot 'install.sh')
     $arguments = @('--noprofile', '--norc')
-    $arguments += @($unixScript, '--root', $unixRoot, '--rustifiedgit-ref', $RustifiedGitRef, '--msys2-root', $unixMsysRoot)
+    $arguments += @($unixScript, '--root', $unixRoot, '--msys2-root', $unixMsysRoot)
     if ($OnlyCodex) { $arguments += '--only-codex' }
     if ($Msys2ReadOnly) { $arguments += '--msys2-read-only' }
+    if ($RustifiedGitDev) { $arguments += '--rustifiedgit-dev' }
+    if ($Offline) { $arguments += '--offline' }
     if ($NoActivate) { $arguments += '--no-activate' } else { $arguments += '--activate' }
     Invoke-Checked -Program $bash -Arguments $arguments
     if (Test-PDSelected 'wezterm') { Update-WezTermMsys2Config }
@@ -835,5 +1046,5 @@ if (Test-PDSelected 'wezterm') {
 if ($NoActivate) {
     Write-Host ('[playground] Ready. Load extra tools in PowerShell with: . "' + $configDirectory + '\shell\env-extra.ps1"')
 } else {
-    Write-Host "[playground] Ready. Restart existing terminals/apps to inherit $binDirectory."
+    Write-Host "[playground] Ready. Restart existing terminals/apps to inherit $binDirectory and managed script directories."
 }

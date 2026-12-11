@@ -56,7 +56,7 @@ function Get-PDToolStatus {
     $available = $false
     $launcherNames = @{
         bash = 'bash.cmd'; git = 'git.cmd'; tmux = 'tmux.cmd'; fzf = 'fzf.cmd'
-        yazi = 'yazi.cmd'; rustifiedgit = 'rustifiedgit.cmd'; wezterm = 'wezterm.cmd'
+        yazi = 'yazi.cmd'; rustifiedgit = 'rustifiedgit.cmd'; wezterm = 'wezterm\wezterm.cmd'
         btop = 'btop.cmd'; codex = 'codex.cmd'; copilot = 'copilot.cmd'
         vscode = 'code.cmd'; notepadpp = 'notepad++.cmd'; pwsh = 'pwsh.cmd'
     }
@@ -306,7 +306,8 @@ function Show-PDToolSelectionMenu {
         [string] $PlaygroundRoot,
         [string] $MsysRoot,
         [bool] $Msys2ReadOnly,
-        [switch] $OnlyCodex
+        [switch] $OnlyCodex,
+        [switch] $RustifiedGitDev
     )
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
         throw 'Interactive tool selection requires a terminal.'
@@ -321,7 +322,7 @@ function Show-PDToolSelectionMenu {
             if ($item.Id -in @('yazi', 'rustifiedgit') -and
                 -not (Test-PDReadOnlyBuildAvailable -Id $item.Id -MsysRoot $MsysRoot)) { $checked = $false }
         }
-        $required = $item.Id -eq 'bash'
+        $required = $item.Id -eq 'bash' -or ($RustifiedGitDev -and $item.Id -eq 'git')
         if ($required) { $checked = $true }
         $tools += [pscustomobject]@{
             Id = $item.Id; Label = $item.Label; Managed = $status.Managed
@@ -336,6 +337,7 @@ function Show-PDToolSelectionMenu {
             [Console]::Clear()
             [Console]::WriteLine('Select tools to install (Space toggles; Enter continues; Esc cancels)')
             [Console]::WriteLine('Copilot CLI requires PowerShell 7; it is included automatically when Copilot is selected.')
+            [Console]::WriteLine('RustifiedGit installation and development require Git; it is included automatically.')
             if ($Msys2ReadOnly) { [Console]::WriteLine('Read-only MSYS2 skips missing packages; Yazi and RustifiedGit need Git, Cargo and Rust.') }
             [Console]::WriteLine('Tool                         Managed here   Available elsewhere')
             [Console]::WriteLine()
@@ -343,7 +345,8 @@ function Show-PDToolSelectionMenu {
                 $tool = $tools[$toolIndex]
                 $check = if ($tool.Checked) { '[x]' } else { '[ ]' }
                 $label = $tool.Label
-                if ($tool.Required) { $label += ' (required MSYS2 runtime)' }
+                if ($tool.Id -eq 'bash') { $label += ' (required MSYS2 runtime)' }
+                elseif ($RustifiedGitDev -and $tool.Id -eq 'git') { $label += ' (required for RustifiedGit development)' }
                 $managed = if ($tool.Managed) { 'yes' } else { 'no' }
                 $available = if ($tool.Available) { 'yes' } else { 'no' }
                 $prefix = if ($toolIndex -eq $index) { '>' } else { ' ' }

@@ -39,6 +39,31 @@ Assert ($LASTEXITCODE -eq 0) 'The installer default-root dry run failed.'
 $expectedRoot = Join-Path (Split-Path -Parent $repository) 'personal-tools'
 Assert (($defaultPreview -join "`n").Contains("Preview only; root: $expectedRoot")) `
     'The Windows install root does not default to the repository personal-tools folder.'
+$devPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -RustifiedGitDev 2>&1
+Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit development dry run failed.'
+Assert (($devPreview -join "`n").Contains('Selected tools and dependencies: git')) `
+    'RustifiedGit development did not select Git without selecting runtime tools.'
+Assert (($devPreview -join "`n").Contains((Join-Path $expectedRoot 'src\RustifiedGit'))) `
+    'RustifiedGit development preview omitted the clone destination.'
+$runtimePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -Tools rustifiedgit 2>&1
+Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit runtime dry run failed.'
+$runtimePlan = $runtimePreview -join "`n"
+Assert ($runtimePlan.Contains('git') -and $runtimePlan.Contains('rustifiedgit')) `
+    'RustifiedGit runtime selection did not include its Git dependency.'
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $downloadOnlyPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $repository 'install.ps1') -DownloadOnly -Tools rustifiedgit 2>&1
+    $downloadOnlyExitCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+Assert ($downloadOnlyExitCode -ne 0 -and
+    ($downloadOnlyPreview -join "`n").Contains('moving origin/main')) `
+    'RustifiedGit was accepted in a locked download-only bundle.'
 $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
@@ -62,9 +87,16 @@ $Interactive = $true
 $OnlyCodex = $false
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('copilot'))
 Assert ($selectedTools -contains 'pwsh') 'The Copilot selection did not include its PowerShell launcher dependency.'
+$selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('copilot') -RustifiedGitDev)
+Assert ($selectedTools -contains 'git' -and $selectedTools -contains 'pwsh') `
+    'RustifiedGit development did not include Git in the resolved selection.'
 Assert (Test-PDSelected 'copilot') 'The selected Copilot feature was not enabled.'
 Assert (Test-PDSelected 'pwsh') 'Copilot did not select its PowerShell 7 dependency.'
 Assert (-not (Test-PDSelected 'vscode')) 'An unselected tool was enabled.'
+$selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('rustifiedgit'))
+Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -contains 'git') `
+    'RustifiedGit installation did not include Git in the resolved selection.'
+Assert (Test-PDSelected 'git') 'RustifiedGit did not enable its Git dependency.'
 $selectedTools = @('vscode')
 Assert (Test-PDSelected 'vscode') 'The selected VS Code feature was not enabled.'
 Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selection or a dependent feature.'

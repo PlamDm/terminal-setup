@@ -1,0 +1,6 @@
+customCommands:
+  - key: '<alt+c>'
+    context: global
+    description: Open Copilot in a right-side pane
+    command: >-
+      wezterm cli split-pane --right --percent 40 --cwd . -- sh -c copilot

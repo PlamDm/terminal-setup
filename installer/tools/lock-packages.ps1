@@ -105,16 +105,12 @@ foreach ($platform in @('windows-x64', 'linux-x64', 'linux-arm64', 'macos-x64', 
     $codeExecutable = switch ($parts[0]) { windows { 'Code.exe' }; macos { 'Visual Studio Code.app/Contents/Resources/app/bin/code' }; linux { 'bin/code' } }
     $lines.Add((@('vscode', $platform, '1.146.0', $metadata.sha256hash, $metadata.url, $codeArchive, $codeExecutable, 'microsoft/vscode') -join "`t"))
 }
-foreach ($platform in @('linux-x64', 'macos-x64', 'macos-arm64')) {
-    Add-Artifact rustifiedgit $platform PlamDm/RustifiedGit v0.1.0 "rustifiedgit-$($platform -replace 'x64','x86_64').tar.gz" tar.gz rustifiedgit
-}
 $recipes = @{
     'yazi-source' = @('sxyazi/yazi', '8dd895c695a5950330c2623eb43debf323b60654')
-    'rustifiedgit-source' = @('PlamDm/RustifiedGit', '7a2be2ebfa45cfc5be78e788a820ee145953f36b')
 }
 $crateLines = New-Object 'System.Collections.Generic.List[string]'
 $crateLines.Add('# feature	name	version	sha256	url')
-foreach ($id in @('yazi-source', 'rustifiedgit-source')) {
+foreach ($id in @('yazi-source')) {
     $repo, $ref = $recipes[$id]
     $url = "https://github.com/$repo/archive/$ref.tar.gz"
     $file = Join-Path $WorkDirectory "$id.tar.gz"

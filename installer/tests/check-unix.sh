@@ -52,10 +52,7 @@ pd_test_linux_artifact_preflight() {
   getconf() { printf 'glibc %s\n' "$pd_glibc"; }
   pd_unix_preflight
 }
-pd_expect_failure pd_test_linux_artifact_preflight rustifiedgit 2.28
-grep -q 'rustifiedgit .*glibc >=2.34' "$pd_test/failure.log"
-pd_expect_failure pd_test_linux_artifact_preflight rustifiedgit 2.33
-(pd_test_linux_artifact_preflight rustifiedgit 2.34)
+(pd_test_linux_artifact_preflight rustifiedgit 2.28)
 pd_expect_failure pd_test_linux_artifact_preflight wezterm 2.28
 grep -q 'wezterm .*glibc >=2.29' "$pd_test/failure.log"
 (pd_test_linux_artifact_preflight wezterm 2.29)
@@ -190,12 +187,6 @@ PD_DIR="$pd_test/metadata"
 uname() { case "${1:-}" in -m) printf 'x86_64\n' ;; -r) printf '4.18.0\n' ;; *) printf 'Linux\n' ;; esac; }
 getconf() { printf 'glibc 2.28\n'; }
 export -f uname getconf
-pd_try_unsupported_rustifiedgit() {
-  uname() { printf 'aarch64\n'; }
-  install_portable_rustifiedgit_unix
-}
-pd_expect_failure pd_try_unsupported_rustifiedgit
-grep -q 'has no Linux arm64 release' "$pd_test/failure.log"
 install_unix_tools
 [ "$HOME" = "$pd_original_home" ]
 [ "$("$PD_TOOL_BIN/bash")" = "$PD_INSTALL/conda/bash" ]
@@ -290,7 +281,7 @@ pd_test_install_entrypoint() (
   pd_ep_run "$pd_root" "$pd_source/install.sh" "$pd_test/entrypoint-first.log" \
     --root "$pd_root" --tools bash --offline --package-dir "$pd_bundle" --no-activate
   [ "$(cat "$pd_root/state/conda/bash.prefix")" = "$pd_root/install/conda/bash" ]
-  [ "$("$pd_root/bin/bash" --version)" = "$pd_root/install/conda/bash" ]
+  [ "$("$pd_root/bin/bash/bash" --version)" = "$pd_root/install/conda/bash" ]
   [ -f "$pd_root/templates/bash/bashrc" ] && [ -f "$pd_root/config/bash/bashrc" ]
   for pd_file in lib/packages.sh lib/portable.sh lib/unix.sh lib/relocate.sh packages/artifacts.tsv; do
     [ -f "$pd_root/$pd_file" ] || die "Output lacks required relocation support: $pd_file."
@@ -322,9 +313,9 @@ pd_test_install_entrypoint() (
   [ "$(cat "$pd_moved/templates/bash/bashrc")" = 'user-maintained Bash template' ]
   [ "$(cat "$pd_moved/config/bash/bashrc")" = 'user-maintained Bash configuration' ]
   [ "$(wc -l < "$PD_EP_MAMBA_LOG")" -eq 2 ] && [ ! -e "$PD_EP_FETCH_LOG" ]
-  ! grep -Fq "$pd_root" "$pd_moved/bin/bash"
+  ! grep -Fq "$pd_root" "$pd_moved/bin/bash/bash"
   if [ -L "$pd_moved/install/conda/bin/bash" ]; then
-    [ "$("$pd_moved/bin/bash" --version)" = "$pd_moved/install/conda/bash" ]
+    [ "$("$pd_moved/bin/bash/bash" --version)" = "$pd_moved/install/conda/bash" ]
   fi
   pd_logs="$(wc -l < "$PD_EP_MAMBA_LOG")"
   mkdir "$pd_download"

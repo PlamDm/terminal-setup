@@ -13,7 +13,7 @@ $msysRoot = Join-Path $installRoot 'msys2'
 $PackageDirectory = Join-Path $base 'bundle'
 $Offline = $true
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-$envNames = @('TEMP', 'TMP', 'HOME', 'XDG_CONFIG_HOME', 'PD_PWSH_EXE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME')
+$envNames = @('TEMP', 'TMP', 'HOME', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'PD_PWSH_EXE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME', 'PD_GHS_COMPDB_ROOT', 'PATH')
 $saved = @{}
 foreach ($name in $envNames) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 function Assert([bool] $Condition, [string] $Message) { if (-not $Condition) { throw $Message } }
@@ -28,6 +28,12 @@ try {
         [IO.Directory]::CreateDirectory($directory) | Out-Null
     }
     $env:TEMP = Join-Path $PlaygroundRoot 'tmp'; $env:TMP = $env:TEMP
+    $env:PATH = Join-Path $env:SystemRoot 'System32'
+    $yaziConfigDirectory = Join-Path $configDirectory 'yazi'
+    [IO.Directory]::CreateDirectory($yaziConfigDirectory) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $yaziConfigDirectory 'yazi.toml'), '')
+    Copy-Item -LiteralPath (Join-Path $repository 'set-yazi-config-home.cmd') `
+        -Destination (Join-Path $PlaygroundRoot 'set-yazi-config-home.cmd')
     $fixture = Join-Path $base 'fixture.exe'
     Add-Type -OutputAssembly $fixture -OutputType ConsoleApplication -TypeDefinition @'
 using System;
@@ -35,6 +41,7 @@ public class PackageFixture {
     public static void Main() {
         Console.WriteLine("config=" + Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"));
         Console.WriteLine("home=" + Environment.GetEnvironmentVariable("HOME"));
+        Console.WriteLine("gitConfig=" + Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL"));
         Console.WriteLine("path=" + Environment.GetEnvironmentVariable("PATH"));
     }
 }
@@ -70,43 +77,124 @@ public class PackageFixture {
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Write-WindowsLaunchers'
     }, $true)
     Set-Item Function:Write-WindowsLaunchers $definition.Body.GetScriptBlock()
+    $groupDefinition = $ast.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PDCommandGroup'
+    }, $true)
+    Set-Item Function:Get-PDCommandGroup $groupDefinition.Body.GetScriptBlock()
+    $pathEntriesDefinition = $ast.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PDManagedPathEntries'
+    }, $true)
+    Set-Item Function:Get-PDManagedPathEntries $pathEntriesDefinition.Body.GetScriptBlock()
+    if ([IO.Path]::PathSeparator -eq ';') {
+        $env:PD_GHS_COMPDB_ROOT = $null
+        $managedPaths = @(Get-PDManagedPathEntries)
+        Assert (-not ($managedPaths -match 'ghs-compdb')) 'The installer added an unconfigured external tool path.'
+        $ghsCompdbRoot = Join-Path $base 'ghs-compdb'
+        [IO.Directory]::CreateDirectory($ghsCompdbRoot) | Out-Null
+        $env:PD_GHS_COMPDB_ROOT = $ghsCompdbRoot
+        $managedPaths = @(Get-PDManagedPathEntries)
+        Assert ($managedPaths -contains $ghsCompdbRoot) 'The configured external tool path was omitted.'
+        $env:PD_GHS_COMPDB_ROOT = Join-Path $base 'missing-ghs-compdb'
+        Assert-Failure { Get-PDManagedPathEntries } 'A missing external tool path was accepted.'
+        $env:PD_GHS_COMPDB_ROOT = $null
+    }
+    $script:launcherGroups = @{}
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $repository 'lib\bin-layout.tsv'))) {
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
+        $parts = $line.Split([char]9, 2)
+        $script:launcherGroups[$parts[0]] = $parts[1]
+    }
     $devtoolsRoot = Join-Path $base 'd_t'
     $devtoolsHome = Join-Path $devtoolsRoot 'pdamyan'
     $devtoolsGitBin = Join-Path $devtoolsRoot 'bin\PortableGit\cmd'
+    $programFiles = Join-Path $base 'program-files'
+    $programFilesX86 = Join-Path $base 'program-files-x86'
+    $yaziExternalApps = @(
+        [pscustomobject]@{ Name = 'BCompare.exe'; Path = (Join-Path $devtoolsRoot 'bin\BC4\BCompare.exe') },
+        [pscustomobject]@{ Name = 'HexView.exe'; Path = (Join-Path $devtoolsRoot 'bin\zc_odx_creator\HexView\Application\hexview.exe') },
+        [pscustomobject]@{ Name = 'ARXML Visualizer.exe'; Path = (Join-Path $devtoolsRoot 'bin\ArxmlVisualiser\bin\ARXML Visualizer.exe') },
+        [pscustomobject]@{ Name = 'Wireshark.exe'; Path = (Join-Path $programFiles 'Wireshark\Wireshark.exe') },
+        [pscustomobject]@{ Name = 'HxD.exe'; Path = (Join-Path $programFiles 'HxD\HxD.exe') },
+        [pscustomobject]@{ Name = 'JFlash.exe'; Path = (Join-Path $programFiles 'SEGGER\JLink_V966\JFlash.exe') },
+        [pscustomobject]@{ Name = 'RFPV3.exe'; Path = (Join-Path $programFilesX86 'Renesas Electronics\Programming Tools\Renesas Flash Programmer V3.17\RFPV3.exe') }
+    )
+    foreach ($app in $yaziExternalApps) {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $app.Path)) | Out-Null
+        [IO.File]::WriteAllText($app.Path, 'fixture')
+    }
     [IO.Directory]::CreateDirectory($devtoolsHome) | Out-Null
+    $devtoolsGitConfig = Join-Path $devtoolsHome '.gitconfig'
+    [IO.File]::WriteAllText($devtoolsGitConfig, "[user]`n    email = fixture@example.invalid`n")
     [IO.Directory]::CreateDirectory($devtoolsGitBin) | Out-Null
     [IO.File]::WriteAllText((Join-Path $devtoolsGitBin 'git.exe'), 'fixture')
     [IO.Directory]::CreateDirectory((Join-Path $PlaygroundRoot 'config\path')) | Out-Null
     [IO.File]::WriteAllText((Join-Path $PlaygroundRoot 'config\path\devtools-root.txt'), $devtoolsRoot)
     [IO.File]::WriteAllText((Join-Path $PlaygroundRoot 'config\path\devtools-home.txt'), $devtoolsHome)
     [IO.File]::WriteAllText((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'),
-        "fixture`tinstall\fixture\1\fixture.exe`ngit`tinstall\fixture\1\fixture.exe`nrustifiedgit`tinstall\fixture\1\fixture.exe`n")
-    $env:HOME = 'caller-home'; $env:XDG_CONFIG_HOME = 'caller-config'
+        "btop`tinstall\fixture\1\fixture.exe`ngit`tinstall\fixture\1\fixture.exe`nrustifiedgit`tinstall\fixture\1\fixture.exe`nyazi`tinstall\fixture\1\fixture.exe`n")
+    [IO.Directory]::CreateDirectory($binDirectory) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $binDirectory 'git.cmd'), @'
+@echo off
+setlocal
+for %%I in ("%~dp0..") do set "PD_ROOT=%%~fI"
+set "PD_PLAYGROUND_ROOT=%PD_ROOT%"
+'@)
+    $env:HOME = 'caller-home'; $env:XDG_CONFIG_HOME = 'caller-config'; $env:GIT_CONFIG_GLOBAL = 'caller-gitconfig'
     $env:PD_DEVTOOLS_ROOT = $null; $env:PD_DEVTOOLS_HOME = $null
     Write-WindowsLaunchers
+    Assert (-not (Test-Path -LiteralPath (Join-Path $binDirectory 'git.cmd'))) `
+        'The legacy flat Git launcher was not moved into its tool folder.'
     $moved = Join-Path $base 'moved'
     Move-Item -LiteralPath $PlaygroundRoot -Destination $moved
     $env:TEMP = Join-Path $moved 'tmp'; $env:TMP = $env:TEMP
-    $output = & (Join-Path $moved 'bin\fixture.cmd')
+    $env:PD_DEVTOOLS_ROOT = $null
+    $env:PATH = Join-Path $env:SystemRoot 'System32'
+    $yaziLauncher = Join-Path $moved 'bin\yazi\yazi.cmd'
+    # cmd.exe resets ProgramFiles when it starts, so set the fixture roots in the launcher process.
+    $yaziCommand = 'set "ProgramFiles=' + $programFiles + '"&set "ProgramFiles(x86)=' + $programFilesX86 + '"&call "' + $yaziLauncher + '" --version'
+    $yaziOutput = @(& (Join-Path $env:SystemRoot 'System32\cmd.exe') /d /c $yaziCommand)
+    Assert ($LASTEXITCODE -eq 0) 'Relocated Yazi launcher could not execute.'
+    $yaziPathLine = $yaziOutput | Where-Object { $_.StartsWith('path=') } | Select-Object -First 1
+    Assert (-not [string]::IsNullOrWhiteSpace($yaziPathLine)) 'Yazi launcher did not expose its configured PATH.'
+    $yaziPath = $yaziPathLine.Substring('path='.Length)
+    $env:PATH = $yaziPath
+    $whereExecutable = Join-Path $env:SystemRoot 'System32\where.exe'
+    foreach ($app in $yaziExternalApps) {
+        $resolved = @(& $whereExecutable $app.Name)
+        Assert ($LASTEXITCODE -eq 0) "Yazi PATH did not resolve $($app.Name)."
+        Assert (@($resolved | Where-Object {
+            [string]::Equals($_.Trim(), $app.Path, [StringComparison]::OrdinalIgnoreCase)
+        }).Count -gt 0) "Yazi PATH resolved $($app.Name) outside its configured install directory. Expected '$($app.Path)', got '$($resolved -join ', ')'."
+    }
+    $env:PATH = Join-Path $env:SystemRoot 'System32'
+    $output = & (Join-Path $moved 'bin\btop\btop.cmd')
     Assert ($LASTEXITCODE -eq 0) 'Relocated launcher could not execute.'
     $launcherOutput = $output -join "`n"
     Assert ($launcherOutput.IndexOf("config=$moved\config", [StringComparison]::OrdinalIgnoreCase) -ge 0) 'Relocated launcher used the old configuration root.'
     Assert ($launcherOutput.IndexOf("home=$moved\state\home", [StringComparison]::OrdinalIgnoreCase) -ge 0) 'Child HOME escaped the relocated folder.'
-    $output = & (Join-Path $moved 'bin\git.cmd')
+    $output = & (Join-Path $moved 'bin\git\git.cmd')
     Assert (($output -join "`n").Contains('home=caller-home') -and
-        ($output -join "`n").Contains('config=caller-config')) 'Direct Git changed caller configuration discovery.'
-    $output = & (Join-Path $moved 'bin\rustifiedgit.cmd')
+        ($output -join "`n").Contains('config=caller-config') -and
+        ($output -join "`n").Contains('gitConfig=caller-gitconfig')) 'Direct Git changed caller configuration discovery.'
+    $output = & (Join-Path $moved 'bin\rustifiedgit\rustifiedgit.cmd')
     Assert ($LASTEXITCODE -eq 0) 'RustifiedGit launcher could not execute.'
     Assert (($output -join "`n").Contains("path=$devtoolsGitBin;")) `
         'RustifiedGit did not prioritize the configured Windows Git executable.'
     Assert (($output -join "`n").Contains("home=$devtoolsHome")) `
         'RustifiedGit did not use the configured d_t home.'
+    Assert (($output -join "`n").Contains("gitConfig=$devtoolsGitConfig")) `
+        'RustifiedGit did not use the configured d_t Git config.'
     $inheritedDevtoolsHome = Join-Path $base 'inherited-home'
+    [IO.Directory]::CreateDirectory($inheritedDevtoolsHome) | Out-Null
+    $inheritedGitConfig = Join-Path $inheritedDevtoolsHome '.gitconfig'
+    [IO.File]::WriteAllText($inheritedGitConfig, "[user]`n    email = inherited@example.invalid`n")
     $env:PD_DEVTOOLS_HOME = $inheritedDevtoolsHome
-    $output = & (Join-Path $moved 'bin\rustifiedgit.cmd')
+    $output = & (Join-Path $moved 'bin\rustifiedgit\rustifiedgit.cmd')
     Assert ($LASTEXITCODE -eq 0) 'RustifiedGit launcher failed with an inherited d_t home.'
     Assert (($output -join "`n").Contains("home=$inheritedDevtoolsHome")) `
         'RustifiedGit did not honor the inherited d_t home.'
+    Assert (($output -join "`n").Contains("gitConfig=$inheritedGitConfig")) `
+        'RustifiedGit did not use the inherited d_t Git config.'
     $env:PD_DEVTOOLS_HOME = $null
     $PlaygroundRoot = $moved
     $installRoot = Join-Path $moved 'install'
@@ -125,13 +213,13 @@ public class PackageFixture {
         "copilot`tinstall\copilot\v1\copilot.exe`npwsh`tinstall\powershell\v1\pwsh.exe`n")
     $env:PD_PWSH_EXE = $null
     Write-WindowsLaunchers
-    $copilotLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'copilot.cmd'))
+    $copilotLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'copilot\copilot.cmd'))
     $pwshDirectory = (Split-Path -Parent $pwsh).Replace($moved, '%PD_ROOT%')
     Assert ($copilotLauncher.Contains('set "PATH=' + $pwshDirectory + ';%PATH%"')) `
         'The Copilot launcher did not resolve PowerShell from the relocated managed installation.'
     [IO.File]::WriteAllText($manifest, "../escape`tinstall\fixture\1\fixture.exe`n")
     Assert-Failure { Write-WindowsLaunchers } 'Unsafe command name escaped the launcher directory.'
-    [IO.File]::WriteAllText($manifest, "fixture`tC:\Windows\System32\cmd.exe`n")
+    [IO.File]::WriteAllText($manifest, "btop`tC:\Windows\System32\cmd.exe`n")
     Assert-Failure { Write-WindowsLaunchers } 'External command target was silently accepted.'
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Configure-Btop'

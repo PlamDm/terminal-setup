@@ -28,12 +28,19 @@ try {
     $ast = [Management.Automation.Language.Parser]::ParseFile(
         (Join-Path $PSScriptRoot '..\install.ps1'), [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-    foreach ($name in @('Invoke-Checked', 'Get-GitHubRelease', 'Save-Asset', 'Find-InstalledTool', 'Install-ZipTool',
+    foreach ($name in @('Invoke-Checked', 'Get-GitHubRelease', 'Save-Asset', 'Find-InstalledTool',
+        'Get-PDCommandGroup', 'Get-PDManagedPathEntries', 'Install-ZipTool',
         'Write-WindowsLaunchers', 'Configure-Btop', 'Install-Msys2', 'Test-PDSelected')) {
         $function = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
         Invoke-Expression $function.Extent.Text
+    }
+    $script:launcherGroups = @{}
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\lib\bin-layout.tsv'))) {
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
+        $parts = $line.Split([char]9, 2)
+        $script:launcherGroups[$parts[0]] = $parts[1]
     }
     foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory,
         (Join-Path $PlaygroundRoot 'tmp'), (Join-Path $PlaygroundRoot 'state'))) {
@@ -49,15 +56,15 @@ try {
     )
     [IO.File]::WriteAllLines((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'), $manifest)
     Write-WindowsLaunchers
-    foreach ($name in @('copilot', 'code', 'btop')) {
-        Invoke-Checked -Program (Join-Path $binDirectory ($name + '.cmd')) -Arguments @('--version')
+    foreach ($launcher in @('copilot\copilot.cmd', 'code\code.cmd', 'btop\btop.cmd')) {
+        Invoke-Checked -Program (Join-Path $binDirectory $launcher) -Arguments @('--version')
     }
-    Invoke-Checked -Program (Join-Path $binDirectory 'pwsh.cmd') -Arguments @('-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()')
-    $notepadLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'notepad++.cmd'))
+    Invoke-Checked -Program (Join-Path $binDirectory 'pwsh\pwsh.cmd') -Arguments @('-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()')
+    $notepadLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'notepad++\notepad++.cmd'))
     if (-not $notepadLauncher.Contains('-multiInst -settingsDir="%PD_ROOT%\config\notepad++"')) {
         throw 'Notepad++ launcher did not isolate its settings and instance.'
     }
-    $codeLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'code.cmd'))
+    $codeLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'code\code.cmd'))
     if (-not $codeLauncher.Contains('set "VSCODE_PORTABLE=%PD_ROOT%\config\vscode"')) { throw 'VS Code portable data is not relocatable.' }
     if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousUserPath) { throw 'Portable installs changed persistent PATH.' }
     Write-Host 'Native portable tools and their launchers passed.'

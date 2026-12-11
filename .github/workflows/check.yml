@@ -54,6 +54,10 @@ jobs:
             & powershell.exe -NoProfile -File ".\installer\tests\check-$test.ps1"
             if ($LASTEXITCODE) { throw "Failed fixture: $test" }
           }
+          python.exe .\installer\tests\check.py PlaygroundChecks.test_rustifiedgit_dev_clone_preserves_changes_and_activates_after_relocation
+          if ($LASTEXITCODE) { throw 'Failed RustifiedGit development clone and activation fixture.' }
+          python.exe .\installer\tests\check.py PlaygroundChecks.test_rustifiedgit_copilot_config_is_seeded_and_user_config_is_preserved
+          if ($LASTEXITCODE) { throw 'Failed RustifiedGit Copilot config fixture.' }
       - name: Full OS-only bootstrap, offline rerun and relocation
         shell: powershell
         run: |

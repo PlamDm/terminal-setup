@@ -112,14 +112,3 @@ install_portable_codex_unix() {
     ln -sf "../${PD_CODEX#"$PD_INSTALL/codex/"}" "$PD_INSTALL/codex/bin/codex"
   fi
 }
-
-install_portable_rustifiedgit_unix() {
-  [ "$(pd_unix_platform)" != linux-arm64 ] ||
-    die "RustifiedGit v0.1.0 has no Linux arm64 release; no approved locked build recipe exists."
-  pd_install_locked_tool rustifiedgit "$PD_INSTALL/rustifiedgit"
-  [ "${PD_DOWNLOAD_ONLY:-0}" != 1 ] || return 0
-  mkdir -p "$PD_INSTALL/rustifiedgit/bin"
-  if [ "$PD_LOCKED_EXECUTABLE" != "$PD_INSTALL/rustifiedgit/bin/rustifiedgit" ]; then
-    ln -sf "../${PD_LOCKED_EXECUTABLE#"$PD_INSTALL/rustifiedgit/"}" "$PD_INSTALL/rustifiedgit/bin/rustifiedgit"
-  fi
-}

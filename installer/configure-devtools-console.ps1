@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string] $PlaygroundRoot,
-    [string] $DevToolsRoot
+    [string] $DevToolsRoot,
+    [string] $StartMenuDirectory
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,17 @@ $PlaygroundRoot = [IO.Path]::GetFullPath($PlaygroundRoot).TrimEnd('\', '/')
 . (Join-Path $PSScriptRoot 'lib\interactive.ps1')
 if (-not (Test-PDInstallPath -Path $PlaygroundRoot)) {
     throw 'PlaygroundRoot must be a Windows path without spaces or special characters.'
+}
+$binLayoutPath = Join-Path $PSScriptRoot 'lib\bin-layout.tsv'
+$binGroups = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+foreach ($line in [IO.File]::ReadAllLines($binLayoutPath)) {
+    if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
+    $parts = $line.Split([char]9, 2)
+    if ($parts.Count -ne 2 -or $parts[0] -notmatch '^[A-Za-z0-9+_-]+$' -or
+        $parts[1] -notmatch '^[A-Za-z0-9+_-]+$') {
+        throw "Invalid bin layout entry in $binLayoutPath."
+    }
+    [void]$binGroups.Add($parts[1])
 }
 
 if ([string]::IsNullOrWhiteSpace($DevToolsRoot)) {
@@ -186,7 +198,8 @@ function Write-PDManagedConfig {
     [IO.Directory]::CreateDirectory((Split-Path -Parent $Path)) | Out-Null
     [IO.File]::WriteAllText($Path, $Content + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 }
-$launcherPath = Join-Path $PlaygroundRoot 'bin\wezterm-dt.cmd'
+$launcherPath = Join-Path $PlaygroundRoot 'bin\wezterm\wezterm-dt.cmd'
+$legacyLauncherPath = Join-Path $PlaygroundRoot 'bin\wezterm-dt.cmd'
 $managedFiles = @(
     @{ Path = $bashConfigPath; Marker = '# Managed by terminal-setup.'; Description = 'configuration' },
     @{ Path = $weztermConfigPath; Marker = "local wezterm = require 'wezterm'"; Description = 'configuration' },
@@ -201,8 +214,48 @@ foreach ($file in $managedFiles) {
             throw "Refusing to overwrite an existing user $($file.Description): $($file.Path)"
         }
     }
+    if (Test-Path -LiteralPath $legacyLauncherPath) {
+        if (-not (Test-Path -LiteralPath $legacyLauncherPath -PathType Leaf)) {
+            throw "A directory blocks the managed WezTerm launcher migration: $legacyLauncherPath"
+        }
+        if (-not [IO.File]::ReadAllText($legacyLauncherPath).Contains('rem Managed by terminal-setup.')) {
+            throw "Refusing to migrate an unmanaged WezTerm launcher: $legacyLauncherPath"
+        }
+        if (Test-Path -LiteralPath $launcherPath) {
+            throw "Both legacy and grouped WezTerm launchers exist; no file was changed: $launcherPath"
+        }
+    }
 }
 
+if ([string]::IsNullOrWhiteSpace($StartMenuDirectory)) {
+    $StartMenuDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+}
+if ([string]::IsNullOrWhiteSpace($StartMenuDirectory) -or -not [IO.Path]::IsPathRooted($StartMenuDirectory)) {
+    throw 'Could not resolve the current user Start Menu Programs folder.'
+}
+$StartMenuDirectory = [IO.Path]::GetFullPath($StartMenuDirectory)
+[IO.Directory]::CreateDirectory($StartMenuDirectory) | Out-Null
+$shortcutPath = Join-Path $StartMenuDirectory 'WezTerm d_t.lnk'
+$shell = New-Object -ComObject WScript.Shell
+if (Test-Path -LiteralPath $shortcutPath -PathType Leaf) {
+    $existingShortcut = $shell.CreateShortcut($shortcutPath)
+    $existingTarget = [Environment]::ExpandEnvironmentVariables($existingShortcut.TargetPath)
+    $existingTargetPath = if ([IO.Path]::IsPathRooted($existingTarget)) {
+        [IO.Path]::GetFullPath($existingTarget)
+    } else { $null }
+    $newLauncherTarget = [IO.Path]::GetFullPath($launcherPath)
+    $legacyLauncherTarget = [IO.Path]::GetFullPath($legacyLauncherPath)
+    if (-not [IO.Path]::IsPathRooted($existingTarget) -or
+        -not ($existingTargetPath.Equals($newLauncherTarget, [StringComparison]::OrdinalIgnoreCase) -or
+            $existingTargetPath.Equals($legacyLauncherTarget, [StringComparison]::OrdinalIgnoreCase))) {
+        throw "Refusing to overwrite an existing Start Menu shortcut: $shortcutPath"
+    }
+}
+
+if (Test-Path -LiteralPath $legacyLauncherPath -PathType Leaf) {
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $launcherPath)) | Out-Null
+    Move-Item -LiteralPath $legacyLauncherPath -Destination $launcherPath
+}
 $configPathDirectory = Join-Path $PlaygroundRoot 'config\path'
 [IO.Directory]::CreateDirectory($configPathDirectory) | Out-Null
 [IO.File]::WriteAllText((Join-Path $configPathDirectory 'devtools-root.txt'), $DevToolsRoot + [Environment]::NewLine)
@@ -214,7 +267,7 @@ $launcherLines = @(
     '@echo off',
     'rem Managed by terminal-setup.',
     'setlocal',
-    'for %%I in ("%~dp0..") do set "PD_ROOT=%%~fI"',
+    'for %%I in ("%~dp0..\..") do set "PD_ROOT=%%~fI"',
     'for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-root.txt") do set "PD_DEVTOOLS_ROOT=%%I"',
     'for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-home.txt") do set "PD_DEVTOOLS_HOME=%%I"',
     'if not defined PD_DEVTOOLS_ROOT exit /b 1',
@@ -233,7 +286,9 @@ $launcherLines = @(
     'set "XDG_STATE_HOME=%PD_ROOT%\state"',
     'set "TEMP=%PD_ROOT%\tmp"',
     'set "TMP=%PD_ROOT%\tmp"',
-    'set "PATH=%PD_DEVTOOLS_ROOT%\bin\package_manager\7zip;%PD_ROOT%\bin;%PD_ROOT%\install\msys2\ucrt64\bin;%PD_ROOT%\install\msys2\usr\bin;%PATH%"',
+    ('set "PATH=%PD_DEVTOOLS_ROOT%\bin\package_manager\7zip;%PD_ROOT%\bin;' +
+        (($binGroups | ForEach-Object { '%PD_ROOT%\bin\' + $_ }) -join ';') +
+        ';%PD_ROOT%\install\msys2\ucrt64\bin;%PD_ROOT%\install\msys2\usr\bin;%PATH%"'),
     'set "DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN=%~1"',
     ('start "" "%PD_ROOT%\' + $weztermRelativePath + '" --config-file "%PD_ROOT%\config\wezterm\devtools-console.lua"'),
     'exit /b %errorlevel%'
@@ -241,4 +296,11 @@ $launcherLines = @(
 $launcherContent = ($launcherLines -join [Environment]::NewLine) + [Environment]::NewLine
 [IO.Directory]::CreateDirectory((Split-Path -Parent $launcherPath)) | Out-Null
 [IO.File]::WriteAllText($launcherPath, $launcherContent, [Text.UTF8Encoding]::new($false))
+$shortcut = $shell.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = $launcherPath
+$shortcut.WorkingDirectory = $DevToolsHome
+$shortcut.IconLocation = "$weztermGuiPath,0"
+$shortcut.Description = "Open the d_t shell in WezTerm"
+$shortcut.Save()
 Write-Host "[playground] Created d_t console launcher: $launcherPath"
+Write-Host "[playground] Added Start Menu shortcut: $shortcutPath"

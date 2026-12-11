@@ -2,3 +2,175 @@ PD_PLAYGROUND_ROOT="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 export PD_PLAYGROUND_ROOT
 . "$PD_PLAYGROUND_ROOT/config/shell/env.sh" || return 1
 HISTFILE="$PD_PLAYGROUND_ROOT/state/bash/history"
+
+case "${MSYSTEM:-$(uname -s)}" in
+  MSYS*|MINGW*|UCRT*)
+    # Keep personal tools ahead of inherited system/Scoop installations.
+    export PERSONAL_TOOLS_ROOT="${PERSONAL_TOOLS_ROOT:-$PD_PLAYGROUND_ROOT}"
+    if command -v cygpath >/dev/null 2>&1; then
+      _personal_default_cargo_home="$(cygpath -m "$PD_PLAYGROUND_ROOT/cache/cargo")" || {
+        printf '%s\n' 'terminal-setup: cannot resolve the managed Cargo home.' >&2
+        return 1
+      }
+      _personal_default_rustup_home="$(cygpath -m "$PD_PLAYGROUND_ROOT/install/rustup")" || {
+        printf '%s\n' 'terminal-setup: cannot resolve the managed Rustup home.' >&2
+        return 1
+      }
+    else
+      _personal_default_cargo_home="$PD_PLAYGROUND_ROOT/cache/cargo"
+      _personal_default_rustup_home="$PD_PLAYGROUND_ROOT/install/rustup"
+    fi
+    CARGO_HOME="${CARGO_HOME:-$_personal_default_cargo_home}"
+    RUSTUP_HOME="${RUSTUP_HOME:-$_personal_default_rustup_home}"
+    export CARGO_HOME RUSTUP_HOME
+    unset _personal_default_cargo_home _personal_default_rustup_home
+
+    if command -v cygpath >/dev/null 2>&1; then
+      _personal_have_cygpath=1
+    else
+      _personal_have_cygpath=0
+      printf 'personal-tools: cygpath is not available; Windows path integrations are disabled\n' >&2
+    fi
+
+    if [[ -z ${VCToolsInstallDir:-} || -z ${WindowsSdkDir:-} || -z ${LIB:-} || -z ${PERSONAL_MSVCTOOLS_BIN:-} || -z ${PERSONAL_MSVCSDK_BIN:-} ]]; then
+      if [[ $_personal_have_cygpath -ne 1 ]]; then
+        :
+      elif [[ ! -x /c/Windows/System32/cmd.exe ]]; then
+        printf 'personal-tools: cmd.exe is not available; Visual Studio environment was not loaded\n' >&2
+      elif [[ -f "$PERSONAL_TOOLS_ROOT/shell/msvc-env.bat" ]]; then
+        _personal_msvc_batch="$(cygpath -w "$PERSONAL_TOOLS_ROOT/shell/msvc-env.bat")"
+        if _personal_msvc_env=$(MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/cmd.exe /d /c "$_personal_msvc_batch" 2>/dev/null); then
+          while IFS= read -r _personal_msvc_line; do
+            _personal_msvc_line=${_personal_msvc_line%$'\r'}
+            _personal_msvc_key=${_personal_msvc_line%%=*}
+            _personal_msvc_value=${_personal_msvc_line#*=}
+            case $_personal_msvc_key in
+              INCLUDE) INCLUDE=$_personal_msvc_value ;;
+              LIB) LIB=$_personal_msvc_value ;;
+              LIBPATH) LIBPATH=$_personal_msvc_value ;;
+              VCToolsInstallDir) VCToolsInstallDir=$_personal_msvc_value ;;
+              WindowsSdkDir) WindowsSdkDir=$_personal_msvc_value ;;
+              WindowsSDKVersion) WindowsSDKVersion=$_personal_msvc_value ;;
+              PERSONAL_MSVCTOOLS_BIN) PERSONAL_MSVCTOOLS_BIN=$_personal_msvc_value ;;
+              PERSONAL_MSVCSDK_BIN) PERSONAL_MSVCSDK_BIN=$_personal_msvc_value ;;
+            esac
+          done <<<"$_personal_msvc_env"
+        else
+          _personal_msvc_status=$?
+          printf 'personal-tools: unable to load Visual Studio environment (exit %s); Cargo linking may fail\n' "$_personal_msvc_status" >&2
+        fi
+      fi
+    fi
+
+    if [[ $_personal_have_cygpath -eq 1 && -n ${PERSONAL_MSVCTOOLS_BIN:-} && -n ${PERSONAL_MSVCSDK_BIN:-} ]]; then
+      _personal_msvc_tools_path="$(cygpath -u "$PERSONAL_MSVCTOOLS_BIN")"
+      _personal_msvc_sdk_path="$(cygpath -u "$PERSONAL_MSVCSDK_BIN")"
+      # Avoid a later PATH override selecting a different link.exe for Cargo.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(cygpath -w "$_personal_msvc_tools_path/link.exe")"
+      export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
+    fi
+
+    _personal_prepend_path() {
+      local _path=$1
+      local _remainder=":$PATH:"
+      while [[ $_remainder == *":${_path}:"* ]]; do
+        _remainder=${_remainder//":${_path}:"/:}
+      done
+      _remainder=${_remainder#:}
+      PATH="${_path}:${_remainder%:}"
+    }
+
+    # Nested d_t shells append inherited PATH; bring these entries back to the front.
+    for _personal_path in \
+      "$PERSONAL_TOOLS_ROOT/wrappers" \
+      "$PERSONAL_TOOLS_ROOT/apps/wezterm" \
+      "$PERSONAL_TOOLS_ROOT/apps/zoxide" \
+      "$PERSONAL_TOOLS_ROOT/apps/rustifiedgit/bin" \
+      "$PERSONAL_TOOLS_ROOT/toolchains/rust/cargo/bin" \
+      "$PERSONAL_TOOLS_ROOT/cloned/lazygit-custom/lazygit/" \
+      "$PERSONAL_TOOLS_ROOT/apps/ghs-compdb/" \
+      "$PERSONAL_TOOLS_ROOT/bin"; do
+      if [[ -d "$_personal_path" ]]; then
+        _personal_prepend_path "$_personal_path"
+      fi
+    done
+    if [[ -n ${_personal_msvc_tools_path:-} && -n ${_personal_msvc_sdk_path:-} ]]; then
+      _personal_prepend_path "$_personal_msvc_sdk_path"
+      _personal_prepend_path "$_personal_msvc_tools_path"
+    fi
+    unset _personal_path _personal_msvc_env _personal_msvc_line _personal_msvc_key _personal_msvc_value
+    unset _personal_msvc_status _personal_msvc_batch _personal_msvc_tools_path _personal_msvc_sdk_path
+    unset -f _personal_prepend_path
+    export INCLUDE LIB LIBPATH VCToolsInstallDir WindowsSdkDir WindowsSDKVersion
+    export PERSONAL_MSVCTOOLS_BIN PERSONAL_MSVCSDK_BIN
+    export PATH
+
+    if [[ $- == *i* ]]; then
+      if command -v fzf >/dev/null 2>&1; then
+        if _personal_fzf_bindings="$(fzf --bash)"; then
+          eval "$_personal_fzf_bindings" || printf 'personal-tools: unable to initialize fzf Bash integration\n' >&2
+        else
+          _personal_fzf_status=$?
+          printf 'personal-tools: fzf Bash integration failed (exit %s)\n' "$_personal_fzf_status" >&2
+        fi
+      else
+        printf 'personal-tools: fzf is not available\n' >&2
+      fi
+      if builtin bind -m emacs-standard -r '\C-r' &&
+        builtin bind -m emacs-standard '"\C-r": reverse-search-history'; then
+        :
+      else
+        printf 'personal-tools: Bash Readline bindings are not available\n' >&2
+      fi
+
+      if command -v yazi >/dev/null 2>&1 && command -v mktemp >/dev/null 2>&1 && command -v rm >/dev/null 2>&1; then
+        yazi() {
+          local tmp cwd status
+          tmp="$(mktemp -t "yazi-cwd.XXXXXX")" || return
+          if command yazi "$@" --cwd-file="$tmp"; then
+            status=0
+          else
+            status=$?
+          fi
+          IFS= read -r -d '' cwd <"$tmp" || :
+          if [[ -n "$cwd" && "$cwd" != "$PWD" && -d "$cwd" ]]; then
+            builtin cd -- "$cwd" || status=$?
+          fi
+          command rm -f -- "$tmp" || return
+          return "$status"
+        }
+      else
+        for _personal_tool in yazi mktemp rm; do
+          if ! command -v "$_personal_tool" >/dev/null 2>&1; then
+            printf 'personal-tools: %s is not available\n' "$_personal_tool" >&2
+          fi
+        done
+      fi
+
+      if ! command -v zoxide >/dev/null 2>&1; then
+        printf 'personal-tools: zoxide is not available\n' >&2
+      elif [[ $_personal_have_cygpath -ne 1 ]]; then
+        printf 'personal-tools: zoxide integration requires cygpath, which is not available\n' >&2
+      elif _personal_zoxide_init="$(zoxide init bash)"; then
+        if eval "$_personal_zoxide_init"; then
+          # zoxide 0.10.0's Windows Bash template quotes pwd instead of executing it.
+          __zoxide_pwd() {
+            local mode=-L
+            if [[ ${_ZO_RESOLVE_SYMLINKS:-0} == 1 ]]; then
+              mode=-P
+            fi
+            command cygpath -w "$(builtin pwd "$mode")"
+          }
+          __zoxide_oldpwd="$(__zoxide_pwd)"
+        else
+          printf 'personal-tools: unable to initialize zoxide Bash integration\n' >&2
+        fi
+      else
+        _personal_zoxide_status=$?
+        printf 'personal-tools: zoxide Bash integration failed (exit %s)\n' "$_personal_zoxide_status" >&2
+      fi
+    fi
+    unset _personal_have_cygpath _personal_fzf_bindings _personal_fzf_status
+    unset _personal_zoxide_init _personal_zoxide_status _personal_tool
+    ;;
+esac

@@ -214,6 +214,7 @@ pd_menu_draw() {
   local pd_i pd_checked pd_managed pd_available
   pd_tui_clear
   printf '%s\n' "Select tools to install (Space toggles; Enter continues; q cancels)"
+  printf '%s\n' 'RustifiedGit installation and development require Git; it is included automatically.'
   printf '%s\n\n' 'Tool                         Managed here   Available elsewhere'
   for ((pd_i = 0; pd_i < ${#PD_MENU_IDS[@]}; pd_i++)); do
     pd_checked='[ ]'
@@ -226,18 +227,30 @@ pd_menu_draw() {
 }
 
 pd_show_tool_menu() {
-  local pd_id pd_label pd_platforms pd_index
+  local pd_id pd_label pd_platforms pd_index pd_required
   PD_MENU_IDS=()
   PD_MENU_LABELS=()
   PD_MENU_MANAGED=()
   PD_MENU_AVAILABLE=()
+  PD_MENU_REQUIRED=()
   PD_MENU_CHECKED=()
   while IFS=$'\t' read -r pd_id pd_label pd_platforms; do
     [ -n "$pd_id" ] || continue
     case ",$pd_platforms," in *,"$PD_OS",*) ;; *) continue ;; esac
     if [ "$PD_ONLY_CODEX" -eq 1 ] && [ "$pd_id" != codex ]; then continue; fi
     PD_MENU_IDS+=("$pd_id")
-    PD_MENU_LABELS+=("$pd_label")
+    pd_required=0
+    if [ "$pd_id" = bash ] || { [ "${PD_RUSTIFIEDGIT_DEV:-0}" = 1 ] && [ "$pd_id" = git ]; }; then
+      pd_required=1
+    fi
+    if [ "$pd_id" = bash ]; then
+      PD_MENU_LABELS+=("$pd_label (required MSYS2 runtime)")
+    elif [ "$pd_required" -eq 1 ]; then
+      PD_MENU_LABELS+=("$pd_label (required for RustifiedGit development)")
+    else
+      PD_MENU_LABELS+=("$pd_label")
+    fi
+    PD_MENU_REQUIRED+=("$pd_required")
     if pd_tool_managed "$pd_id"; then
       PD_MENU_MANAGED+=(yes)
     else
@@ -248,7 +261,9 @@ pd_show_tool_menu() {
     else
       PD_MENU_AVAILABLE+=(no)
     fi
-    if pd_tool_managed "$pd_id" || pd_tool_available_elsewhere "$pd_id"; then
+    if [ "$pd_required" -eq 1 ]; then
+      PD_MENU_CHECKED+=(1)
+    elif pd_tool_managed "$pd_id" || pd_tool_available_elsewhere "$pd_id"; then
       PD_MENU_CHECKED+=(0)
     else
       PD_MENU_CHECKED+=(1)
@@ -270,7 +285,10 @@ pd_show_tool_menu() {
       down)
         pd_index=$((pd_index + 1))
         [ "$pd_index" -lt "${#PD_MENU_IDS[@]}" ] || pd_index=0 ;;
-      space) PD_MENU_CHECKED[$pd_index]=$((1 - PD_MENU_CHECKED[$pd_index])) ;;
+      space)
+        if [ "${PD_MENU_REQUIRED[$pd_index]}" -ne 1 ]; then
+          PD_MENU_CHECKED[$pd_index]=$((1 - PD_MENU_CHECKED[$pd_index]))
+        fi ;;
       enter)
         local pd_choices=()
         for ((pd_index = 0; pd_index < ${#PD_MENU_IDS[@]}; pd_index++)); do

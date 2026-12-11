@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Offline checks. Full-flow checks use fixture executables, never real installers."""
-import os
+import base64
+from contextlib import redirect_stdout
 import hashlib
+from io import StringIO
 import json
+import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -12,9 +16,12 @@ import tarfile
 import zipfile
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 BASH = os.environ.get("TEST_BASH") or shutil.which("bash") or "/bin/bash"
+REPO_INIT = runpy.run_path(ROOT / "scripts/init/pt_init.py")
+REPO_RESET = ROOT / "scripts/reset/pt_reset.sh"
 
 
 def executable(path, source):
@@ -38,13 +45,557 @@ def launcher_command(path, *args):
     return [str(path), *args]
 
 
+class RepoResetChecks(unittest.TestCase):
+    def test_reset_clears_repo_changes_and_optionally_ignored_files(self):
+        git = shutil.which("git")
+        if not git:
+            self.skipTest("Git is required for the repo reset fixture.")
+
+        with tempfile.TemporaryDirectory(prefix=".check-repo-reset-", dir=ROOT) as directory:
+            base = Path(directory)
+            client = base / "client"
+            project = client / "project"
+            missing_project = client / "missing-project"
+            (client / ".repo").mkdir(parents=True)
+            (client / ".repo/manifest.xml").write_text("<manifest />\n")
+            project.mkdir()
+            project_git_dir = client / ".repo/projects/project.git"
+            project_git_dir.parent.mkdir(parents=True)
+            git_environment = dict(
+                os.environ,
+                GIT_CONFIG_GLOBAL=os.devnull,
+                GIT_CONFIG_NOSYSTEM="1",
+            )
+
+            def project_git(*args):
+                subprocess.run(
+                    [git, "-C", str(project), *args],
+                    env=git_environment,
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+
+            project_git("init", "-q", "--separate-git-dir", str(project_git_dir))
+            project_git("config", "user.name", "Reset Test")
+            project_git("config", "user.email", "reset@example.invalid")
+            (project / ".gitignore").write_text("*.bin\n")
+            tracked = project / "tracked.txt"
+            tracked.write_text("original\n")
+            project_git("add", ".")
+            project_git("commit", "-qm", "base")
+
+            fake_bin = base / "bin"
+            executable(fake_bin / "repo", """#!/usr/bin/env python
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+projects = [Path(path) for path in json.loads(os.environ["REPO_TEST_PROJECTS"])]
+root = Path(os.environ["REPO_TEST_ROOT"])
+arguments = sys.argv[1:]
+if arguments[:2] == ["--no-pager", "status"]:
+    for project in projects:
+        if not project.is_dir():
+            continue
+        result = subprocess.run(
+            ["git", "status", "--short", "--untracked-files=all"], cwd=project
+        )
+        if result.returncode:
+            sys.exit(result.returncode)
+    sys.exit(0)
+if arguments[:1] == ["forall"] and "-c" in arguments:
+    command = arguments[arguments.index("-c") + 1:]
+    ignore_missing = "--ignore-missing" in arguments
+    for project in projects:
+        if not project.is_dir():
+            if ignore_missing:
+                continue
+            sys.exit(1)
+        environment = dict(os.environ)
+        environment["REPO_PATH"] = project.relative_to(root).as_posix()
+        environment["REPO_PROJECT"] = environment["REPO_PATH"]
+        result = subprocess.run(
+            command,
+            cwd=project,
+            env=environment,
+        )
+        if result.returncode:
+            sys.exit(result.returncode)
+    sys.exit(0)
+sys.exit(2)
+""")
+            environment = dict(
+                git_environment,
+                PATH=str(fake_bin) + os.pathsep + os.environ.get("PATH", ""),
+                REPO_TEST_ROOT=str(client),
+                REPO_TEST_PROJECTS=json.dumps([str(project), str(missing_project)]),
+            )
+
+            tracked.write_text("staged\n")
+            project_git("add", "tracked.txt")
+            tracked.write_text("unstaged\n")
+            (project / "untracked.txt").write_text("remove me\n")
+            ignored = project / "output.bin"
+            ignored.write_text("keep by default\n")
+            project_lock = Path(subprocess.check_output(
+                [git, "-C", str(project), "rev-parse", "--path-format=absolute", "--git-path", "index.lock"],
+                env=git_environment,
+                text=True,
+            ).strip())
+            project_lock.write_text("stale\n")
+
+            result = subprocess.run(
+                launcher_command(REPO_RESET, "--yes"),
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(tracked.read_text(), "original\n")
+            self.assertFalse((project / "untracked.txt").exists())
+            self.assertTrue(ignored.exists())
+            self.assertFalse(project_lock.exists())
+
+            tracked.write_text("dirty again\n")
+            ignored.write_text("delete when selected\n")
+            (project / "untracked-again.txt").write_text("remove me too\n")
+            result = subprocess.run(
+                launcher_command(REPO_RESET, "--include-ignored", "--yes"),
+                cwd=project,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(tracked.read_text(), "original\n")
+            self.assertFalse((project / "untracked-again.txt").exists())
+            self.assertFalse(ignored.exists())
+
+
+class RepoInitChecks(unittest.TestCase):
+    def test_data_root_finds_nested_personal_tools_directory(self):
+        with tempfile.TemporaryDirectory(prefix=".check-init-data-root-", dir=ROOT) as directory:
+            personal_tools = Path(directory) / "personal-tools"
+            script = personal_tools / "scripts/init/pt_init.py"
+            script.parent.mkdir(parents=True)
+            with mock.patch.dict(REPO_INIT["_data_root"].__globals__, {"__file__": str(script)}):
+                with mock.patch.dict(os.environ, {"PD_PLAYGROUND_ROOT": ""}):
+                    self.assertEqual(REPO_INIT["_data_root"](), personal_tools)
+
+    def test_repo_command_prefers_configured_native_python(self):
+        with mock.patch.dict(os.environ, {"REPO_INIT_PYTHON": sys.executable}):
+            self.assertEqual(
+                REPO_INIT["_repo_command"](Path("repo")),
+                [sys.executable, "repo"],
+            )
+
+    def test_repo_interpreter_is_found_next_to_shared_repo_tool(self):
+        with tempfile.TemporaryDirectory(prefix=".check-repo-python-", dir=ROOT) as directory:
+            base = Path(directory)
+            launcher = base / "bin/repo/git-repo/repo"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("# repo tool\n")
+            interpreter = base / "bin/ppython/App/Python/python.exe"
+            interpreter.parent.mkdir(parents=True)
+            interpreter.write_text("native python fixture\n")
+
+            with mock.patch.dict(os.environ, {
+                "REPO_INIT_PYTHON": "",
+                "PYTHONHOME": "",
+            }):
+                self.assertEqual(
+                    REPO_INIT["_repo_interpreter"](launcher),
+                    str(interpreter),
+                )
+
+    def test_remote_ref_parser_handles_default_branch_and_annotated_tags(self):
+        output = "\n".join([
+            "ref: refs/heads/main\tHEAD",
+            "a1\tHEAD",
+            "a1\trefs/heads/main",
+            "b2\trefs/heads/release/next",
+            "c3\trefs/tags/v2.0",
+            "c3\trefs/tags/v2.0^{}",
+        ])
+
+        default_branch, branches, tags = REPO_INIT["parse_remote_refs"](output)
+
+        self.assertEqual(default_branch, "main")
+        self.assertEqual(branches, ["main", "release/next"])
+        self.assertEqual(tags, ["v2.0"])
+
+    def test_manifest_listing_returns_root_xmls_from_selected_branch(self):
+        git = shutil.which("git")
+        if not git:
+            self.skipTest("Git is required for the local manifest fixture.")
+
+        with tempfile.TemporaryDirectory(prefix=".check-manifest-list-", dir=ROOT) as directory:
+            base = Path(directory)
+            remote = base / "manifest.git"
+            worktree = base / "worktree"
+            git_environment = dict(
+                os.environ,
+                GIT_CONFIG_GLOBAL=os.devnull,
+                GIT_CONFIG_NOSYSTEM="1",
+            )
+            subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+            subprocess.run(["git", "init", "-q", str(worktree)], check=True)
+            subprocess.run(["git", "-C", str(worktree), "checkout", "-q", "-b", "main"], check=True)
+            subprocess.run(
+                ["git", "-C", str(worktree), "config", "user.name", "Manifest Test"],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "config", "user.email", "manifest@example.invalid"],
+                check=True,
+            )
+            (worktree / "common.xml").write_text("<manifest />\n")
+            (worktree / "zc_d_c0.xml").write_text("<manifest />\n")
+            nested = worktree / "nested"
+            nested.mkdir()
+            (nested / "ignored.xml").write_text("<manifest />\n")
+            subprocess.run(
+                ["git", "-C", str(worktree), "add", "."],
+                env=git_environment,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "commit", "-q", "-m", "manifests"],
+                env=git_environment,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "remote", "add", "origin", str(remote)],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "push", "-q", "origin", "main"],
+                check=True,
+            )
+
+            names = REPO_INIT["list_manifest_names"](
+                str(remote),
+                "main",
+                base / "cache" / "manifest.git",
+            )
+
+            self.assertEqual(names, ["common.xml", "zc_d_c0.xml"])
+
+    def test_main_passes_tags_as_qualified_refs(self):
+        initialize = mock.Mock(return_value=0)
+        remote_refs = mock.Mock(return_value="a1\trefs/heads/main\nb2\trefs/tags/v1.0\n")
+        replacements = {
+            "_prompt_for_variant": lambda: "p",
+            "find_variant_root": lambda variant, cwd: None,
+            "find_manifest_url": lambda root: "https://example.test/manifests.git",
+            "_find_repo_launcher": lambda root, cwd: Path("repo"),
+            "_run_git": remote_refs,
+            "_prompt_for_revision_kind": lambda: ("tag", "Tags"),
+            "_select_item": lambda title, items, label: "v1.0",
+            "list_manifest_names": lambda manifest_url, revision, cache_dir, upstream_branch: [
+                "zc_p_c0.xml"
+            ],
+            "_initialize_repo": initialize,
+        }
+
+        with mock.patch.dict(REPO_INIT["main"].__globals__, replacements):
+            with redirect_stdout(StringIO()):
+                self.assertEqual(REPO_INIT["main"](), 0)
+
+        remote_refs.assert_called_once_with([
+            "ls-remote",
+            "--symref",
+            "https://example.test/manifests.git",
+            "HEAD",
+            "refs/heads/*",
+            "refs/tags/*",
+        ])
+        initialize.assert_called_once()
+        self.assertEqual(initialize.call_args.args[4], "refs/tags/v1.0")
+        self.assertIsNone(initialize.call_args.args[5])
+        self.assertEqual(initialize.call_args.args[6], "zc_p_c0.xml")
+
+    def test_main_uses_configured_manifest_remote_for_d_variant(self):
+        manifest_url = "https://git.swf.i.mercedes-benz.com/yangtze/zc/zc_d/manifests.git"
+        initialize = mock.Mock(return_value=0)
+        existing_remote = mock.Mock(return_value="https://example.test/zc-p-manifests.git")
+        select_revision = mock.Mock(return_value=("main", None))
+        replacements = {
+            "_prompt_for_variant": lambda: "d",
+            "find_variant_root": lambda variant, cwd: Path("zc_d"),
+            "find_manifest_url": existing_remote,
+            "_find_repo_launcher": lambda root, cwd: Path("repo"),
+            "_select_revision": select_revision,
+            "list_manifest_names": lambda url, revision, cache_dir, upstream_branch: [
+                "zc_d_c0.xml"
+            ],
+            "_initialize_repo": initialize,
+        }
+
+        with mock.patch.dict(REPO_INIT["main"].__globals__, replacements):
+            with redirect_stdout(StringIO()):
+                self.assertEqual(REPO_INIT["main"](), 0)
+
+        existing_remote.assert_not_called()
+        select_revision.assert_called_once_with(manifest_url, "d")
+        initialize.assert_called_once_with(
+            Path("repo"),
+            Path.cwd().resolve(),
+            manifest_url,
+            "d",
+            "main",
+            None,
+            "zc_d_c0.xml",
+        )
+
+    def test_main_prompts_for_matching_manifest_remote_when_variant_is_missing(self):
+        initialize = mock.Mock(return_value=0)
+        manifest_names = mock.Mock(side_effect=[
+            ["zc_p_c0.xml"],
+            ["zc_r_c0.xml"],
+        ])
+        prompt_for_url = mock.Mock(return_value="https://example.test/zc-r-manifests.git")
+
+        def choose_recovery(title, items, label):
+            self.assertEqual(title, "Manifest recovery")
+            return next(item for item in items if item[0] == "url")
+
+        replacements = {
+            "_prompt_for_variant": lambda: "r",
+            "find_variant_root": lambda variant, cwd: None,
+            "find_manifest_url": lambda root: "https://example.test/zc-p-manifests.git",
+            "_find_repo_launcher": lambda root, cwd: Path("repo"),
+            "_select_revision": lambda url, variant: ("main", None),
+            "list_manifest_names": manifest_names,
+            "_select_item": choose_recovery,
+            "_prompt_for_manifest_url": prompt_for_url,
+            "_initialize_repo": initialize,
+        }
+
+        with mock.patch.dict(REPO_INIT["main"].__globals__, replacements):
+            with redirect_stdout(StringIO()):
+                self.assertEqual(REPO_INIT["main"](), 0)
+
+        prompt_for_url.assert_called_once_with("r")
+        self.assertEqual(manifest_names.call_count, 2)
+        initialize.assert_called_once_with(
+            Path("repo"),
+            Path.cwd().resolve(),
+            "https://example.test/zc-r-manifests.git",
+            "r",
+            "main",
+            None,
+            "zc_r_c0.xml",
+        )
+
+    def test_repo_tool_bootstrap_reuses_local_checkout_without_overwriting(self):
+        if not shutil.which("git"):
+            self.skipTest("Git is required for the local repo-tool fixture.")
+
+        with tempfile.TemporaryDirectory(prefix=".check-repo-tool-bootstrap-", dir=ROOT) as directory:
+            base = Path(directory)
+            source = base / "repo-tool"
+            source.mkdir()
+            subprocess.run(["git", "init", "--quiet", str(source)], check=True)
+            subprocess.run(
+                ["git", "-C", str(source), "checkout", "--quiet", "-b", "main"],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(source), "config", "user.name", "Repo Init Test"],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(source), "config", "user.email", "repo-init@example.test"],
+                check=True,
+            )
+            (source / "main.py").write_text("# repo tool entry point\n")
+            (source / "repo").write_text("#!/usr/bin/env python3\n")
+            subprocess.run(["git", "-C", str(source), "add", "main.py", "repo"], check=True)
+            subprocess.run(
+                ["git", "-C", str(source), "commit", "--quiet", "-m", "repo tool"],
+                check=True,
+            )
+
+            target = base / "workspace"
+            target.mkdir()
+            launcher = source / "repo"
+            target_launcher = REPO_INIT["_prepare_repo_tool"](launcher, target)
+            self.assertEqual(target_launcher, target / ".repo" / "repo" / "repo")
+            self.assertEqual((target / ".repo" / "repo" / "main.py").read_text(),
+                             "# repo tool entry point\n")
+
+            (target / ".repo" / "repo" / "main.py").write_text("# user-owned tool checkout\n")
+            self.assertEqual(REPO_INIT["_prepare_repo_tool"](launcher, target), target_launcher)
+            self.assertEqual((target / ".repo" / "repo" / "main.py").read_text(),
+                             "# user-owned tool checkout\n")
+
+    def test_commit_init_uses_variant_manifest_and_upstream_branch(self):
+        with tempfile.TemporaryDirectory(prefix=".check-repo-init-command-", dir=ROOT) as directory:
+            base = Path(directory)
+            target = base / "workspace"
+            target.mkdir()
+            launcher = base / "repo.py"
+            arguments_file = base / "arguments.json"
+            launcher.write_text(
+                "import json, os, sys\n"
+                "with open(os.environ['REPO_INIT_TEST_ARGS'], 'w', encoding='utf-8') as output:\n"
+                "    json.dump(sys.argv[1:], output)\n"
+            )
+
+            with mock.patch.dict(os.environ, {
+                "REPO_INIT_TEST_ARGS": str(arguments_file),
+                "PYTHONHOME": "invalid-python-home",
+                "PYTHONPATH": "invalid-python-path",
+            }):
+                with mock.patch("builtins.input", return_value="y"):
+                    with redirect_stdout(StringIO()):
+                        result = REPO_INIT["_initialize_repo"](
+                            launcher,
+                            target,
+                            "https://example.test/manifests.git",
+                            "p",
+                            "0123456789abcdef",
+                            "main",
+                        )
+
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(arguments_file.read_text()), [
+                "init",
+                "--manifest-url",
+                "https://example.test/manifests.git",
+                "--manifest-branch",
+                "0123456789abcdef",
+                "--manifest-name",
+                "zc_p_c0.xml",
+                "--manifest-depth",
+                "1",
+                "--no-clone-bundle",
+                "--manifest-upstream-branch",
+                "main",
+            ])
+
+    def test_commit_lookup_fetches_only_recent_history(self):
+        if not shutil.which("git"):
+            self.skipTest("Git is required for the local remote fixture.")
+
+        with tempfile.TemporaryDirectory(prefix=".check-repo-init-", dir=ROOT) as directory:
+            base = Path(directory)
+            remote = base / "manifest.git"
+            worktree = base / "worktree"
+            subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
+            subprocess.run(["git", "init", "--quiet", str(worktree)], check=True)
+            subprocess.run(
+                ["git", "-C", str(worktree), "checkout", "--quiet", "-b", "main"],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "config", "user.name", "Repo Init Test"],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "config", "user.email", "repo-init@example.test"],
+                check=True,
+            )
+
+            expected = []
+            for index in range(3):
+                (worktree / "manifest.xml").write_text(f"<manifest>{index}</manifest>\n")
+                subprocess.run(["git", "-C", str(worktree), "add", "manifest.xml"], check=True)
+                subprocess.run(
+                    ["git", "-C", str(worktree), "commit", "--quiet", "-m", f"commit-{index}"],
+                    check=True,
+                )
+                commit = subprocess.check_output(
+                    ["git", "-C", str(worktree), "rev-parse", "HEAD"],
+                    text=True,
+                ).strip()
+                expected.insert(0, commit)
+
+            subprocess.run(
+                ["git", "-C", str(worktree), "remote", "add", "origin", str(remote)],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(worktree), "push", "--quiet", "origin", "main"],
+                check=True,
+            )
+
+            commits = REPO_INIT["list_recent_commits"](
+                str(remote),
+                "main",
+                base / "cache" / "zc_p.git",
+                limit=3,
+            )
+
+            self.assertEqual([commit[0] for commit in commits], expected)
+            self.assertEqual([commit[2] for commit in commits], ["commit-2", "commit-1", "commit-0"])
+
+
 class PlaygroundChecks(unittest.TestCase):
     def test_shell_syntax(self):
         for shell in {BASH, "/bin/bash"}:
             if Path(shell).is_file():
                 for script in ("install.sh", "lib/environment.sh", "lib/rustifiedgit.sh", "lib/portable.sh",
-                               "lib/yazi.sh", "lib/msys2.sh", "lib/interactive.sh", "lib/packages.sh", "lib/unix.sh"):
+                               "lib/yazi.sh", "lib/msys2.sh", "lib/interactive.sh", "lib/packages.sh", "lib/unix.sh",
+                               "templates/bash/bashrc"):
                     subprocess.run([shell, "-n", str(ROOT / script)], check=True)
+
+    def test_bash_template_is_seeded_and_reports_missing_tools(self):
+        with tempfile.TemporaryDirectory(prefix="pd-bashrc-") as directory:
+            base = Path(directory)
+            playground = base / "playground"
+            generate = 'set -eu; PD_ROOT=$1; . "$2/lib/environment.sh"; pd_write_environment'
+            subprocess.run([BASH, "-c", generate, "check", shell_path(playground), shell_path(ROOT)], check=True)
+            bashrc = playground / "config/bash/bashrc"
+            self.assertEqual(bashrc.read_bytes(), (ROOT / "templates/bash/bashrc").read_bytes())
+            bashrc_text = bashrc.read_text()
+            for machine_path in ("C:/MTC/playground", r"C:\MTC\playground", "/c/MTC/playground"):
+                self.assertNotIn(machine_path, bashrc_text)
+            helper = base / "personal-tools.bash"
+            helper.write_text("printf 'external helper was sourced\\n'\n")
+            environment = dict(os.environ, MSYSTEM="UCRT64", PERSONAL_TOOLS_BASH=shell_path(helper))
+            environment.pop("PERSONAL_TOOLS_ROOT", None)
+            environment.pop("PD_GHS_COMPDB_ROOT", None)
+            script = r'''
+command() {
+  if [ "$#" -ge 2 ] && [ "$1" = -v ]; then
+    case "$2" in cygpath|fzf|yazi|mktemp|rm|zoxide) return 1 ;; esac
+  fi
+  builtin command "$@"
+}
+uname() { printf 'Linux\n'; }
+source "$1"
+printf 'PD_PLAYGROUND_ROOT=%s\n' "$PD_PLAYGROUND_ROOT"
+printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
+'''
+
+            result = subprocess.run(
+                [BASH, "--noprofile", "--norc", "-i", "-c", script, "check", shell_path(bashrc)],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+            self.assertEqual(values["PERSONAL_TOOLS_ROOT"], values["PD_PLAYGROUND_ROOT"])
+            self.assertNotIn("external helper was sourced", result.stdout)
+            for name in ("cygpath", "fzf", "yazi", "mktemp", "rm", "zoxide"):
+                self.assertIn(f"{name} is not available", result.stderr)
+
+            environment.pop("MSYSTEM", None)
+            environment.pop("PERSONAL_TOOLS_ROOT", None)
+            result = subprocess.run(
+                [BASH, "--noprofile", "--norc", "-i", "-c", script, "check", shell_path(bashrc)],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("PERSONAL_TOOLS_ROOT=unset", result.stdout)
+            self.assertNotIn("personal-tools:", result.stderr)
 
     def test_interactive_catalog_and_selected_msys2_packages(self):
         catalog = {}
@@ -127,6 +678,35 @@ class PlaygroundChecks(unittest.TestCase):
         self.assertNotIn("Create an isolated Homebrew", result.stdout)
         self.assertNotIn("Build https://", result.stdout)
 
+    def test_rustifiedgit_dev_preview_and_invalid_modes(self):
+        runtime = subprocess.run(
+            [BASH, str(ROOT / "install.sh"), "--dry-run", "--tools", "rustifiedgit"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("RustifiedGit is cloned under", runtime.stdout)
+        self.assertIn("latest origin/main", runtime.stdout)
+        result = subprocess.run(
+            [BASH, str(ROOT / "install.sh"), "--dry-run", "--rustifiedgit-dev"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("Selected tools: git", result.stdout)
+        self.assertIn("RustifiedGit development checkout:", result.stdout)
+        for arguments in (
+            ["--rustifiedgit-dev", "--only-codex"],
+            ["--rustifiedgit-dev", "--download-only"],
+        ):
+            result = subprocess.run(
+                [BASH, str(ROOT / "install.sh"), *arguments],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0, arguments)
+        result = subprocess.run(
+            [BASH, str(ROOT / "install.sh"), "--tools", "rustifiedgit", "--download-only"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("moving origin/main", result.stderr)
+
     def test_msys2_read_only_preview_is_windows_only(self):
         result = subprocess.run(
             [BASH, str(ROOT / "install.sh"), "--dry-run", "--platform", "windows", "--msys2-read-only"],
@@ -193,13 +773,18 @@ pd_register_path
 pd_register_path
 """
             environment = dict(os.environ, XDG_CONFIG_HOME=shell_path(user / ".config"))
+            executable(playground / "bin/codex", "#!/bin/sh\n# Managed playground launcher.\nexit 0\n")
             subprocess.run([BASH, "-c", script, "check", shell_path(playground), shell_path(user), shell_path(ROOT)],
                            env=environment, check=True)
+            subprocess.run([BASH, "-c", script, "check", shell_path(playground), shell_path(user), shell_path(ROOT)],
+                           env=environment, check=True)
+            self.assertTrue((playground / "bin/codex").is_dir())
+            self.assertTrue((playground / "bin/codex/codex").is_file())
             for name in (".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile"):
                 content = (user / name).read_text()
                 self.assertEqual(content.count("# >>> pd-playground PATH >>>"), 1)
             argument = "one argument; $(must-not-run)"
-            result = subprocess.run(launcher_command(playground / "bin/codex", argument),
+            result = subprocess.run(launcher_command(playground / "bin/codex/codex", argument),
                                     env=environment, check=True, capture_output=True, text=True)
             codex_home = (playground / "config/codex").as_posix() if os.name == "nt" else str(playground / "config/codex")
             self.assertEqual(result.stdout.splitlines(),
@@ -208,7 +793,7 @@ pd_register_path
                 probe = '. ' + shlex.quote(shell_path(playground / "config/shell/env.sh")) + '; command -v codex'
                 result = subprocess.run(["zsh", "-f", "-c", probe],
                                         check=True, capture_output=True, text=True)
-                self.assertEqual(result.stdout.strip(), shell_path(playground / "bin/codex"))
+                self.assertEqual(result.stdout.strip(), shell_path(playground / "bin/codex/codex"))
 
     def test_refuses_launcher_target_outside_playground(self):
         with tempfile.TemporaryDirectory(prefix=".check-launcher-", dir=ROOT) as directory:
@@ -241,8 +826,9 @@ for name in copilot code yazi git; do pd_write_launcher "$name" "$PD_ROOT/instal
             subprocess.run([BASH, "-c", generate, "check", shell_path(playground), shell_path(ROOT)], check=True)
             argument = "file's name; $(must-not-run).txt"
             for name in ("copilot", "code", "yazi", "git"):
+                launcher_groups = {"copilot": "copilot", "code": "code", "yazi": "yazi", "git": "git"}
                 actual = json.loads(subprocess.check_output(
-                    launcher_command(playground / "bin" / name, argument), text=True))
+                    launcher_command(playground / "bin" / launcher_groups[name] / name, argument), text=True))
                 self.assertEqual(actual["args"][-1], argument)
                 for variable, relative in (("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"),
                     ("XDG_STATE_HOME", "state"), ("TMPDIR", "tmp")):
@@ -283,8 +869,74 @@ pd_write_launcher rustifiedgit "$PD_ROOT/install/rustifiedgit/bin/rustifiedgit"
 '''
             subprocess.run([BASH, "-c", script, "check", shell_path(playground), shell_path(ROOT)], check=True)
             argument = "repo's directory; $(must-not-run)"
-            output = subprocess.check_output(launcher_command(playground / "bin/rustifiedgit", "-p", argument), text=True)
+            output = subprocess.check_output(
+                launcher_command(playground / "bin/rustifiedgit/rustifiedgit", "-p", argument), text=True)
             self.assertEqual(output.splitlines(), ["--use-config-dir", shell_path(playground / "config/rustifiedgit"), "-p", argument])
+
+    def test_rustifiedgit_copilot_config_is_seeded_and_user_config_is_preserved(self):
+        template = ROOT / "templates/rustifiedgit/config.yml"
+        template_text = template.read_text()
+        self.assertIn("key: '<alt+c>'", template_text)
+        self.assertIn("context: global", template_text)
+        self.assertIn("wezterm cli split-pane --right --percent 40", template_text)
+        self.assertIn("sh -c copilot", template_text)
+
+        with tempfile.TemporaryDirectory(prefix="pd-rustifiedgit-copilot-") as directory:
+            playground = Path(directory) / "managed tools root"
+            seed = 'set -eu; PD_ROOT=$1; . "$2/lib/environment.sh"; pd_seed_templates'
+            subprocess.run(
+                [BASH, "-c", seed, "check", shell_path(playground), shell_path(ROOT)],
+                check=True,
+            )
+            config = playground / "config/rustifiedgit/config.yml"
+            self.assertEqual(config.read_bytes(), template.read_bytes())
+
+            user_config = "customCommands: []\n"
+            config.write_text(user_config)
+            subprocess.run(
+                [BASH, "-c", seed, "check", shell_path(playground), shell_path(ROOT)],
+                check=True,
+            )
+            self.assertEqual(config.read_text(), user_config)
+
+    def test_wezterm_launcher_is_grouped_and_selects_its_config(self):
+        with tempfile.TemporaryDirectory(prefix=".check-wezterm-launcher-", dir=ROOT) as directory:
+            playground = Path(directory) / "play ground's"
+            executable(playground / "install/wezterm/bin/wezterm",
+                       '#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            executable(playground / "bin/wezterm",
+                       "#!/bin/sh\n# Managed playground launcher.\nexit 0\n")
+            script = '''
+set -eu
+die() { printf '%s\\n' "$*" >&2; exit 1; }
+PD_ROOT=$1
+PD_OS=linux
+. "$2/lib/environment.sh"
+pd_write_environment
+pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
+'''
+            subprocess.run([BASH, "-c", script, "check", shell_path(playground), shell_path(ROOT)], check=True)
+            launcher = playground / "bin/wezterm/wezterm"
+            self.assertTrue(launcher.is_file())
+            self.assertTrue((playground / "bin/wezterm").is_dir())
+            argument = "repo's directory; $(must-not-run)"
+            output = subprocess.check_output(launcher_command(launcher, argument), text=True)
+            self.assertEqual(output.splitlines(), [
+                "--config-file", shell_path(playground / "config/wezterm/wezterm.lua"), argument,
+            ])
+
+        with tempfile.TemporaryDirectory(prefix=".check-wezterm-unmanaged-", dir=ROOT) as directory:
+            playground = Path(directory) / "playground"
+            legacy_launcher = playground / "bin/wezterm"
+            original = "#!/bin/sh\n# User-owned launcher.\nexit 0\n"
+            executable(legacy_launcher, original)
+            migration = subprocess.run(
+                [BASH, "-c", script, "check", shell_path(playground), shell_path(ROOT)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(migration.returncode, 0)
+            self.assertIn("unmanaged launcher", migration.stderr)
+            self.assertEqual(legacy_launcher.read_text(), original)
 
     def test_extra_activation_keeps_existing_commands_first_and_is_idempotent(self):
         with tempfile.TemporaryDirectory(prefix=".check-extra-activation-", dir=ROOT) as directory:
@@ -292,12 +944,36 @@ pd_write_launcher rustifiedgit "$PD_ROOT/install/rustifiedgit/bin/rustifiedgit"
             playground = base / "play ground's"
             existing = base / "existing"
             executable(existing / "yazi", "#!/bin/sh\nexit 0\n")
-            executable(playground / "bin/yazi", "#!/bin/sh\nexit 0\n")
+            executable(playground / "bin/yazi/yazi", "#!/bin/sh\nexit 0\n")
+            executable(playground / "bin/wezterm/terminal-nested-fixture", "#!/bin/sh\nexit 0\n")
             executable(playground / "bin/terminal-extra-fixture", "#!/bin/sh\nexit 0\n")
             generate = 'set -eu; PD_ROOT=$1; . "$2/lib/environment.sh"; pd_write_environment'
             subprocess.run([BASH, "-c", generate, "check", shell_path(playground), shell_path(ROOT)], check=True)
-            probe = '. "$1"; . "$1"; command -v yazi; command -v terminal-extra-fixture; printf "%s\\n" "$PATH"'
-            environment = dict(os.environ, PATH=str(existing) + os.pathsep + str(playground / "bin") + os.pathsep + os.environ["PATH"])
+            script_tools = playground / "scripts/gitlab-tools"
+            self.assertEqual((script_tools / "pt_gitlab_api.py").read_bytes(),
+                             (ROOT / "scripts/gitlab-tools/pt_gitlab_api.py").read_bytes())
+            self.assertFalse((script_tools / "__pycache__").exists())
+            executable(script_tools / "terminal-script-fixture", "#!/bin/sh\nexit 0\n")
+            deep_script_directory = script_tools / "depth-fixture"
+            executable(deep_script_directory / "terminal-script-deep-fixture", "#!/bin/sh\nexit 0\n")
+            probe = (
+                '. "$1"; . "$1"; type -P yazi; command -v terminal-extra-fixture; '
+                'command -v terminal-script-fixture; '
+                'command -v terminal-script-deep-fixture || printf "not-found\\n"; '
+                'command -v terminal-nested-fixture; '
+                'printf "%s\\n" "$PATH"'
+            )
+            environment = dict(
+                os.environ,
+                PATH=str(existing) + os.pathsep + str(playground / "bin") + os.pathsep + os.environ["PATH"],
+                PD_PLAYGROUND_PATH_DEPTH="1",
+            )
+            environment.pop("PD_GHS_COMPDB_ROOT", None)
+            ghs_compdb_root = None
+            if os.name == "nt":
+                ghs_compdb_root = base / "ghs-compdb"
+                ghs_compdb_root.mkdir()
+                environment["PD_GHS_COMPDB_ROOT"] = shell_path(ghs_compdb_root)
             shells = {BASH, "/bin/bash"}
             if shutil.which("zsh"):
                 shells.add(shutil.which("zsh"))
@@ -308,14 +984,129 @@ pd_write_launcher rustifiedgit "$PD_ROOT/install/rustifiedgit/bin/rustifiedgit"
                                                  env=environment, text=True).splitlines()
                 self.assertEqual(result[0], shell_path(existing / "yazi"))
                 self.assertEqual(result[1], shell_path(playground / "bin/terminal-extra-fixture"))
-                entries = result[2].split(":")
-                self.assertEqual(entries[-1], shell_path(playground / "bin"))
-                self.assertEqual(entries.count(shell_path(playground / "bin")), 1)
+
+                self.assertEqual(result[2], shell_path(script_tools / "terminal-script-fixture"))
+                self.assertEqual(result[3], "not-found")
+                self.assertEqual(result[4], shell_path(playground / "bin/wezterm/terminal-nested-fixture"))
+                entries = result[5].split(":")
+                managed = [
+                    shell_path(playground / "bin"),
+                    shell_path(playground / "scripts"),
+                    shell_path(script_tools),
+                    shell_path(playground / "scripts/init"),
+                    shell_path(playground / "scripts/reset"),
+                    shell_path(playground / "bin/wezterm"),
+                    shell_path(playground / "bin/yazi"),
+                ]
+                if ghs_compdb_root is not None:
+                    managed.append(shell_path(ghs_compdb_root))
+                self.assertEqual(entries[-len(managed):], managed)
+                for entry in managed:
+                    self.assertEqual(entries.count(entry), 1)
+
+            deep_environment = dict(environment, PD_PLAYGROUND_PATH_DEPTH="2")
+            deep_probe = '. "$1"; command -v terminal-script-deep-fixture'
+            deep_result = subprocess.check_output(
+                [BASH, "-c", deep_probe, "check", shell_path(playground / "config/shell/env-extra.sh")],
+                env=deep_environment, text=True,
+            ).strip()
+            self.assertEqual(deep_result, shell_path(deep_script_directory / "terminal-script-deep-fixture"))
+            root_only_result = subprocess.check_output(
+                [BASH, "-c",
+                 '. "$1"; command -v terminal-script-fixture || printf "not-found\\n"',
+                 "check", shell_path(playground / "config/shell/env-extra.sh")],
+                env=dict(environment, PD_PLAYGROUND_PATH_DEPTH="0"), text=True,
+            ).strip()
+            self.assertEqual(root_only_result, "not-found")
+
+            invalid_environment = dict(environment, PD_PLAYGROUND_PATH_DEPTH="invalid")
+            invalid_depth = subprocess.run(
+                [BASH, "-c", '. "$1" || exit $?; printf "unexpected success\\n"',
+                 "check", shell_path(playground / "config/shell/env-extra.sh")],
+                env=invalid_environment, capture_output=True, text=True,
+            )
+            self.assertNotEqual(invalid_depth.returncode, 0)
+            self.assertIn("PD_PLAYGROUND_PATH_DEPTH", invalid_depth.stderr)
+
+            primary_path = subprocess.check_output(
+                [BASH, "-c", '. "$1"; command -v terminal-script-fixture; printf "%s\\n" "$PATH"',
+                 "check", shell_path(playground / "config/shell/env.sh")],
+                env=environment, text=True,
+            ).splitlines()
+            self.assertEqual(primary_path[0], shell_path(script_tools / "terminal-script-fixture"))
+            self.assertEqual(primary_path[1].split(":")[:7], [
+                shell_path(playground / "bin"),
+                shell_path(playground / "scripts"),
+                shell_path(script_tools),
+                shell_path(playground / "scripts/init"),
+                shell_path(playground / "scripts/reset"),
+                shell_path(playground / "bin/wezterm"),
+                shell_path(playground / "bin/yazi"),
+            ])
+
             powershell = shutil.which("pwsh")
             if powershell:
+                powershell_environment = dict(environment)
+                if ghs_compdb_root is not None:
+                    powershell_environment["PD_GHS_COMPDB_ROOT"] = str(ghs_compdb_root)
+                expected_directories = [
+                    playground / "bin",
+                    playground / "scripts",
+                    script_tools,
+                    playground / "scripts/init",
+                    playground / "scripts/reset",
+                    playground / "bin/wezterm",
+                    playground / "bin/yazi",
+                ]
+                if ghs_compdb_root is not None:
+                    expected_directories.append(ghs_compdb_root)
                 subprocess.run([powershell, "-NoProfile", "-File", str(ROOT / "tests/check-activation.ps1"),
                                 "-ActivationFile", str(playground / "config/shell/env-extra.ps1"),
-                                "-ExpectedDirectory", str(playground / "bin")], check=True)
+                                "-PathDepth", "1", "-ExpectedDirectoriesBase64",
+                                base64.b64encode(json.dumps(
+                                    [str(path) for path in expected_directories]).encode("utf-8")).decode("ascii")],
+                               env=powershell_environment,
+                               check=True)
+
+    def test_personal_script_entrypoints_use_pt_prefix(self):
+        scripts = ROOT / "scripts"
+        unprefixed = []
+        for path in scripts.rglob("*"):
+            if not path.is_file() or path.suffix not in {".cmd", ".py", ".sh"}:
+                continue
+            name = path.name
+            if name in {"__init__.py", "__main__.py"}:
+                continue
+            if name.startswith("test_"):
+                if not name.startswith("test_pt_"):
+                    unprefixed.append(path.relative_to(scripts).as_posix())
+            elif not name.startswith("pt_"):
+                unprefixed.append(path.relative_to(scripts).as_posix())
+        self.assertEqual(unprefixed, [])
+
+    def test_repo_init_scripts_are_seeded(self):
+        with tempfile.TemporaryDirectory(prefix=".check-repo-init-seed-", dir=ROOT) as directory:
+            playground = Path(directory) / "playground"
+            seed_scripts = (
+                'set -eu; PD_ROOT=$1; PD_DIR=$2; '
+                '. "$PD_DIR/lib/environment.sh"; pd_seed_scripts'
+            )
+            subprocess.run(
+                [BASH, "-c", seed_scripts, "check", shell_path(playground), shell_path(ROOT)],
+                check=True,
+            )
+
+            for script in (
+                "init/pt_init.py",
+                "init/pt_init.cmd",
+                "init/pt_init.sh",
+                "reset/pt_reset.sh",
+            ):
+                self.assertEqual(
+                    (playground / "scripts" / script).read_bytes(),
+                    (ROOT / "scripts" / script).read_bytes(),
+                )
+            self.assertFalse((playground / "scripts/__pycache__").exists())
 
     def test_yazi_empty_cwd_file_does_not_convert_empty_path(self):
         with tempfile.TemporaryDirectory(prefix="pd-yazi-cwd-") as directory:
@@ -415,18 +1206,18 @@ yazi || exit
             for managed_bash in (False, True):
                 with self.subTest(managed_bash=managed_bash):
                     if managed_bash:
-                        executable(playground / "bin/bash", "#!/bin/sh\nexec " + shlex.quote(shell_path(BASH)) + ' "$@"\n')
+                        executable(playground / "bin/bash/bash", "#!/bin/sh\nexec " + shlex.quote(shell_path(BASH)) + ' "$@"\n')
                     command = [shutil.which("tmux"), "-S", str(Path(directory) / ("s1" if managed_bash else "s0"))]
                     try:
                         subprocess.run([*command, "-f", os.devnull, "new-session", "-d", "-s", "fixture", "sleep 60"],
                                        env=environment, check=True, capture_output=True, text=True, timeout=10)
                         baseline = subprocess.check_output([*command, "show-options", "-gqv", "default-shell"],
                                                            env=environment, text=True, timeout=10).strip()
-                        subprocess.run([*command, "source-file", str(playground / "config/tmux/tmux.conf")],
+                        subprocess.run([*command, "source-file", shell_path(playground / "config/tmux/tmux.conf")],
                                        env=environment, check=True, capture_output=True, text=True, timeout=10)
                         chosen = subprocess.check_output([*command, "show-options", "-gqv", "default-shell"],
                                                          env=environment, text=True, timeout=10).strip()
-                        self.assertEqual(chosen, shell_path(playground / "bin/bash") if managed_bash else baseline)
+                        self.assertEqual(chosen, shell_path(playground / "bin/bash/bash") if managed_bash else baseline)
                     finally:
                         subprocess.run([*command, "kill-server"], env=environment,
                                        capture_output=True, timeout=10)
@@ -450,7 +1241,7 @@ end
 local config = dofile(arg[1])
 assert(config.default_cwd == arg[2])
 if arg[3] == 'managed' then
-  assert(config.default_prog[1] == arg[2] .. '/bin/bash')
+  assert(config.default_prog[1] == arg[2] .. '/bin/bash/bash')
   assert(config.default_prog[2] == '-i')
 else
   assert(config.default_prog == nil)
@@ -459,7 +1250,7 @@ end
             for managed_bash in (False, True):
                 with self.subTest(managed_bash=managed_bash):
                     if managed_bash:
-                        executable(playground / "bin/bash", "#!/bin/sh\nexit 0\n")
+                        executable(playground / "bin/bash/bash", "#!/bin/sh\nexit 0\n")
                     subprocess.run([shutil.which("lua") or shutil.which("luajit"), str(probe),
                                     config_file.as_posix(), playground.as_posix(),
                                     "managed" if managed_bash else "default"],
@@ -508,24 +1299,26 @@ for name in codex bash git; do pd_write_launcher "$name" "$PD_ROOT/install/fixtu
             self.assertFalse((playground / "config/git").exists())
             for relative in ("activate.sh", "config/shell/env.sh", "config/shell/env-extra.sh",
                              "config/shell/env-extra.ps1", "config/shell/env.fish",
-                             "config/bash/bashrc", "config/tmux/tmux.conf", "bin/codex"):
+                             "config/bash/bashrc", "config/tmux/tmux.conf", "bin/codex/codex"):
                 self.assertNotIn(shell_path(playground), (playground / relative).read_text())
             shutil.move(str(playground), str(moved))
             for relative, content in before.items():
                 self.assertEqual((moved / relative).read_bytes(), content)
             argument = 'file\'s name "double quote"; $(must-not-run)'
-            output = subprocess.check_output(launcher_command(moved / "bin/codex", argument), text=True)
+            output = subprocess.check_output(launcher_command(moved / "bin/codex/codex", argument), text=True)
             codex_home = (moved / "config/codex").as_posix() if os.name == "nt" else str(moved / "config/codex")
             self.assertEqual(output.splitlines(), [codex_home, argument])
             self.assertEqual((moved / "state/relocations").read_text().strip(), shell_path(moved))
-            history = subprocess.check_output(launcher_command(moved / "bin/bash", "-c", 'printf "%s\\n" "$HISTFILE"'), text=True)
+            history = subprocess.check_output(
+                launcher_command(moved / "bin/bash/bash", "-c", 'printf "%s\\n" "$HISTFILE"'), text=True)
             self.assertEqual(history.strip(), shell_path(moved / "state/bash/history"))
             environment = dict(os.environ, HOME=shell_path(base / "user"),
                                XDG_CONFIG_HOME=shell_path(base / "user-config"),
                                GIT_CONFIG_GLOBAL=shell_path(base / "user-git"),
                                PD_PLAYGROUND_ROOT=shell_path(playground),
                                PATH=str(existing) + os.pathsep + os.environ["PATH"])
-            output = subprocess.check_output(launcher_command(moved / "bin/git", argument),
+            environment.pop("PD_GHS_COMPDB_ROOT", None)
+            output = subprocess.check_output(launcher_command(moved / "bin/git/git", argument),
                                              env=environment, text=True).splitlines()
             self.assertEqual(output, [environment["HOME"], environment["XDG_CONFIG_HOME"],
                                       environment["GIT_CONFIG_GLOBAL"], argument])
@@ -550,11 +1343,25 @@ printf '%s\\n' "$PD_PLAYGROUND_ROOT" "$HOME" "$XDG_CONFIG_HOME" "$GIT_CONFIG_GLO
                                               environment["GIT_CONFIG_GLOBAL"]])
             powershell = shutil.which("pwsh") or shutil.which("powershell")
             if powershell:
+                expected_directories = [
+                    moved / "bin",
+                    moved / "scripts",
+                    moved / "scripts/gitlab-tools",
+                    moved / "scripts/init",
+                    moved / "scripts/reset",
+                    moved / "bin/bash",
+                    moved / "bin/codex",
+                    moved / "bin/git",
+                ]
                 subprocess.run([powershell, "-NoProfile", "-File", str(ROOT / "tests/check-activation.ps1"),
                                 "-ActivationFile", str(moved / "config/shell/env-extra.ps1"),
-                                "-ExpectedDirectory", str(moved / "bin")], check=True)
+                                "-PathDepth", "1", "-ExpectedDirectoriesBase64",
+                                base64.b64encode(json.dumps(
+                                    [str(path) for path in expected_directories]).encode("utf-8")).decode("ascii")],
+                               env=environment,
+                               check=True)
             executable(moved / "lib/relocate.sh", "#!/bin/bash\nexit 23\n")
-            failed = subprocess.run(launcher_command(moved / "bin/codex", argument),
+            failed = subprocess.run(launcher_command(moved / "bin/codex/codex", argument),
                                     capture_output=True, text=True)
             self.assertNotEqual(failed.returncode, 0)
             self.assertEqual(failed.stdout, "")
@@ -599,16 +1406,16 @@ PD_OS=windows
 if ! command -v cygpath >/dev/null 2>&1; then cygpath() { printf '%s\\n' "$2"; }; fi
 . "$3/lib/environment.sh"
 pd_write_environment
-pd_write_launcher fixture "$PD_MSYS2_ROOT/usr/bin/fixture.exe"
+pd_write_launcher rg "$PD_MSYS2_ROOT/usr/bin/fixture.exe"
 """
                     subprocess.run([BASH, "-c", generate, "check", shell_path(playground),
                                     shell_path(msys2), shell_path(ROOT)], check=True)
                     marker = (playground / "config/path/msys2-root.txt").read_text().strip()
                     expected = (msys2.as_posix() if os.name == "nt" else str(msys2)) if external else "install/msys2"
                     self.assertEqual(marker, expected)
-                    self.assertNotIn(shell_path(playground), (playground / "bin/fixture").read_text())
+                    self.assertNotIn(shell_path(playground), (playground / "bin/rg/rg").read_text())
                     shutil.move(str(playground), str(moved))
-                    output = subprocess.check_output(launcher_command(moved / "bin/fixture", "one argument"),
+                    output = subprocess.check_output(launcher_command(moved / "bin/rg/rg", "one argument"),
                                                      text=True).splitlines()
                     runtime = msys2 if external else moved / "install/msys2"
                     self.assertEqual(output, [shell_path(runtime), "one argument"])
@@ -630,7 +1437,7 @@ pd_write_launcher fixture "$PD_MSYS2_ROOT/usr/bin/fixture.exe"
             source_git("config", "user.email", "fixture@example.invalid")
             source_git("config", "commit.gpgsign", "false")
             source_git("config", "core.hooksPath", ".test-hooks")
-            (source / "Cargo.toml").write_text("fixture")
+            (source / "Cargo.toml").write_text("fixture\n")
             source_git("add", ".")
             source_git("commit", "-qm", "first")
             first = source_git("rev-parse", "HEAD")
@@ -638,6 +1445,7 @@ pd_write_launcher fixture "$PD_MSYS2_ROOT/usr/bin/fixture.exe"
             executable(playground / "install/rust/bin/cargo", r'''#!/bin/sh
 set -eu
 printf '%s\n' "$*" "$CARGO_HOME" "$RUSTUP_HOME" "$RUSTC" >> "$PD_ROOT/state/build-calls"
+cat Cargo.toml >> "$PD_ROOT/state/built-sources"
 [ "${PD_TEST_BUILD_FAIL:-0}" != 1 ] || exit 23
 while [ "$1" != --target-dir ]; do shift; done
 shift
@@ -645,31 +1453,48 @@ mkdir -p "$1/release"
 printf '#!/bin/sh\nprintf "rustifiedgit fixture\\n"\n' > "$1/release/rustifiedgit"
 ''')
             script = '''
-set -eu
+set -euo pipefail
 PD_ROOT=$1
 PD_INSTALL="$PD_ROOT/install"
 PD_TEMP="$PD_ROOT/tmp"
 PD_REPO=$2
-PD_REF=$3
 PD_OS=macos
 export PD_ROOT
 mkdir -p "$PD_ROOT/state" "$PD_TEMP"
-log() { :; }
+log() { printf '%s\n' "$*"; }
 die() { printf '%s' "$*" >&2; exit 1; }
 fetch() { exit 91; }
-. "$4/lib/rustifiedgit.sh"
+. "$3/lib/rustifiedgit.sh"
 install_rustifiedgit
 '''
 
-            def install(ref, fail=False):
-                # Each real installation gets a fresh temporary source checkout.
-                shutil.rmtree(playground / "tmp", ignore_errors=True)
-                return subprocess.run([BASH, "-c", script, "check", shell_path(playground), shell_path(source),
-                                       ref, shell_path(ROOT)],
-                                      env=dict(environment, PD_TEST_BUILD_FAIL=str(int(fail))), capture_output=True, text=True)
+            def install(root=playground, fail=False, offline=False):
+                return subprocess.run(
+                    [BASH, "-c", script, "check", shell_path(root), source.as_uri(), shell_path(ROOT)],
+                    env=dict(environment, PD_TEST_BUILD_FAIL=str(int(fail)), PD_OFFLINE=str(int(offline))),
+                    capture_output=True, text=True,
+                )
 
-            result = install(first)
+            missing_offline = base / "offline"
+            result = install(missing_offline, offline=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Offline RustifiedGit installation requires an existing clone", result.stderr)
+            self.assertFalse((missing_offline / "src/RustifiedGit").exists())
+
+            result = install()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            checkout = playground / "src/RustifiedGit"
+            self.assertTrue((checkout / ".git").is_dir())
+            self.assertEqual(
+                subprocess.check_output(
+                    [git, "-C", str(checkout), "config", "--get", "remote.origin.url"],
+                    env=environment, text=True,
+                ).strip(), source.as_uri(),
+            )
+            self.assertEqual(subprocess.check_output(
+                [git, "-C", str(checkout), "rev-parse", "refs/remotes/origin/main"],
+                env=environment, text=True,
+            ).strip(), first)
             binary = playground / "install/rustifiedgit/bin/rustifiedgit"
             previous = binary.read_bytes()
             build_calls = playground / "state/build-calls"
@@ -677,16 +1502,197 @@ install_rustifiedgit
             self.assertIn("build --release --locked --target-dir", calls)
             self.assertIn(shell_path(playground / "cache/cargo"), calls)
             self.assertIn(shell_path(playground / "install/rustup"), calls)
-            for ref in (first, "main"):
-                result = install(ref)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(build_calls.read_text(), calls)
-            (source / "Cargo.toml").write_text("updated fixture")
+            (checkout / "Cargo.toml").write_text("local edit\n")
+            (checkout / "untracked.txt").write_text("keep me\n")
+            result = install()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(build_calls.read_text(), calls)
+            self.assertEqual((checkout / "Cargo.toml").read_text(), "local edit\n")
+            self.assertEqual((checkout / "untracked.txt").read_text(), "keep me\n")
+
+            result = install(offline=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Using cached RustifiedGit origin/main", result.stdout)
+            self.assertEqual(build_calls.read_text(), calls)
+
+            (source / "Cargo.toml").write_text("updated fixture\n")
+            source_git("add", "Cargo.toml")
             source_git("commit", "-qam", "second")
-            result = install("main", fail=True)
+            second = source_git("rev-parse", "HEAD")
+            result = install(fail=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(binary.read_bytes(), previous)
             self.assertEqual((playground / "state/rustifiedgit.commit").read_text().strip(), first)
+            self.assertEqual(subprocess.check_output(
+                [git, "-C", str(checkout), "rev-parse", "HEAD"], env=environment, text=True,
+            ).strip(), first)
+            self.assertEqual((checkout / "Cargo.toml").read_text(), "local edit\n")
+            self.assertEqual((checkout / "untracked.txt").read_text(), "keep me\n")
+            result = install(offline=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((playground / "state/rustifiedgit.commit").read_text().strip(), second)
+            self.assertIn("--offline", build_calls.read_text())
+            self.assertNotIn("local edit", (playground / "state/built-sources").read_text())
+            final_calls = build_calls.read_text()
+            result = install()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(build_calls.read_text(), final_calls)
+
+    def test_rustifiedgit_dev_clone_preserves_changes_and_activates_after_relocation(self):
+        git = shutil.which("git")
+        if not git:
+            self.skipTest("Git is required for the local clone fixture.")
+        with tempfile.TemporaryDirectory(prefix="rustifiedgit-dev-") as directory:
+            base = Path(directory)
+            upstream = base / "upstream"
+            upstream.mkdir()
+            environment = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+            def upstream_git(*args):
+                return subprocess.check_output(
+                    [git, "-C", str(upstream), *args], env=environment, text=True
+                ).strip()
+
+            upstream_git("init", "-qb", "main")
+            upstream_git("config", "user.name", "Installer Test")
+            upstream_git("config", "user.email", "fixture@example.invalid")
+            upstream_git("config", "commit.gpgsign", "false")
+            (upstream / "Cargo.toml").write_text("fixture\n")
+            upstream_git("add", ".")
+            upstream_git("commit", "-qm", "fixture")
+            upstream_url = upstream.as_uri()
+            playground = base / "playground"
+            (playground / "config/shell").mkdir(parents=True)
+            (playground / "config/path").mkdir(parents=True)
+            (playground / "config/path/msys2-root.txt").write_text("install/msys2\n")
+            (playground / "install/msys2/ucrt64/bin").mkdir(parents=True)
+            (playground / "install/msys2/usr/bin").mkdir(parents=True)
+            (playground / "config/shell/env.sh").write_text(r'''
+_pd_playground_root="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+export PD_PLAYGROUND_ROOT="$_pd_playground_root"
+export PATH="$PD_PLAYGROUND_ROOT/bin:$PATH"
+unset _pd_playground_root
+''')
+            shell_script = r'''
+set -euo pipefail
+PD_ROOT=$1
+PD_INSTALL="$PD_ROOT/install"
+PD_TEMP="$PD_ROOT/tmp"
+PD_TOOL_BIN="$PD_INSTALL/conda/bin"
+PD_OS=windows
+PD_MSYS2_ROOT="$PD_INSTALL/msys2"
+PD_REPO=$2
+PD_OFFLINE=$3
+export PD_ROOT
+log() { :; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+fetch() { printf 'UNEXPECTED NETWORK ACCESS\n' >&2; exit 91; }
+. "$4/lib/rustifiedgit.sh"
+if [ "$PD_OFFLINE" != 1 ]; then pd_install_rust() { :; }; fi
+pd_install_rustifiedgit_dev
+'''
+
+            def install_dev(root, offline=0):
+                return subprocess.run(
+                    [BASH, "-c", shell_script, "fixture", shell_path(root), upstream_url,
+                     str(offline), shell_path(ROOT)],
+                    env=environment, cwd=base, capture_output=True, text=True,
+                )
+
+            missing_offline = base / "offline"
+            result = install_dev(missing_offline, offline=1)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Offline RustifiedGit development requires an existing clone", result.stderr)
+            self.assertFalse(missing_offline.exists())
+
+            result = install_dev(playground)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            checkout = playground / "src/RustifiedGit"
+            local_change = checkout / "Cargo.toml"
+            local_change.write_text("local edit\n")
+            (checkout / "untracked.txt").write_text("keep me\n")
+            result = install_dev(playground, offline=1)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Offline setup requires Cargo and rustc", result.stderr)
+            self.assertNotIn("UNEXPECTED NETWORK ACCESS", result.stderr)
+            self.assertEqual(local_change.read_text(), "local edit\n")
+            result = install_dev(playground)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(local_change.read_text(), "local edit\n")
+            self.assertEqual((checkout / "untracked.txt").read_text(), "keep me\n")
+
+            moved = base / "relocated"
+            shutil.move(str(playground), str(moved))
+            checkout = moved / "src/RustifiedGit"
+            local_change = checkout / "Cargo.toml"
+            activation_script = r'''
+set -euo pipefail
+cd "$1"
+uname() { printf 'Linux\n'; }
+. "$2/activate-rustifiedgit.sh"
+printf '%s\n' "$PWD" "$PD_PLAYGROUND_ROOT" "$CARGO_HOME" "$RUSTUP_HOME" "$CARGO_TARGET_DIR" "$PATH"
+'''
+            result = subprocess.run(
+                [BASH, "-c", activation_script, "fixture", shell_path(base), shell_path(moved)],
+                env=environment, cwd=base, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            output = result.stdout.splitlines()
+            self.assertEqual(output[:5], [
+                shell_path(moved / "src/RustifiedGit"),
+                shell_path(moved),
+                shell_path(moved / "cache/cargo"),
+                shell_path(moved / "install/rustup"),
+                shell_path(moved / "cache/rustifiedgit-target"),
+            ])
+            self.assertTrue(output[5].startswith(shell_path(moved / "install/rust/bin") + ":"))
+
+            if os.name == "nt":
+                powershell = shutil.which("powershell.exe") or shutil.which("powershell")
+                if powershell:
+                    runner = base / "activate-check.ps1"
+                    runner.write_text(r'''
+param([string] $WorkingDirectory, [string] $ActivationScript)
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $WorkingDirectory
+. $ActivationScript
+[Console]::WriteLine((Get-Location).Path)
+[Console]::WriteLine($env:PD_PLAYGROUND_ROOT)
+[Console]::WriteLine($env:CARGO_HOME)
+[Console]::WriteLine($env:RUSTUP_HOME)
+[Console]::WriteLine($env:CARGO_TARGET_DIR)
+[Console]::WriteLine(($env:Path -split ';')[0])
+[Console]::WriteLine(($env:Path -split ';')[1])
+''')
+                    result = subprocess.run(
+                        [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                         "-File", str(runner), str(base), str(moved / "activate-rustifiedgit.ps1")],
+                        cwd=base, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    output = result.stdout.splitlines()
+                    expected = [
+                        moved / "src/RustifiedGit",
+                        moved,
+                        moved / "cache/cargo",
+                        moved / "install/rustup",
+                        moved / "cache/rustifiedgit-target",
+                        moved / "bin",
+                        moved / "install/msys2/ucrt64/bin",
+                    ]
+                    self.assertEqual(
+                        [os.path.normcase(os.path.normpath(value)) for value in output],
+                        [os.path.normcase(os.path.normpath(str(value))) for value in expected],
+                    )
+
+            subprocess.run(
+                [git, "-C", str(checkout), "remote", "set-url", "origin", (base / "other").as_uri()],
+                env=environment, check=True,
+            )
+            result = install_dev(moved)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("origin does not match", result.stderr)
+            self.assertEqual(local_change.read_text(), "local edit\n")
 
     def test_codex_packages_are_moved_into_install_and_relinked(self):
         if os.name == "nt":

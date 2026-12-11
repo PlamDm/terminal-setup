@@ -180,21 +180,23 @@ function Install-PDArchive {
 }
 
 function Get-PDMsys2Packages {
+    param([switch] $IncludeRustifiedGitDev)
     foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\packages\msys2.windows-x64.tsv'))) {
         if (-not $line -or $line.StartsWith('#')) { continue }
         $parts = $line.Split([char]9)
         if (($parts.Count -ne 6 -and $parts.Count -ne 7) -or $parts[1] -notmatch '^[A-Za-z0-9+_.-]+$' -or
             $parts[4] -notmatch '^[a-f0-9]{64}$') { throw "Invalid MSYS2 lock: $line" }
         $signature = if ($parts.Count -eq 7) { $parts[6] } else { '' }
-        if (Test-PDSelected $parts[0]) {
+        if ((Test-PDSelected $parts[0]) -or ($IncludeRustifiedGitDev -and $parts[0] -eq 'rustifiedgit')) {
             [pscustomobject]@{ Feature = $parts[0]; Name = $parts[1]; Version = $parts[2]; Filename = $parts[3]; Sha256 = $parts[4]; Url = $parts[5]; Signature = $signature }
         }
     }
 }
 
 function Install-PDLockedMsys2Packages {
+    param([switch] $IncludeRustifiedGitDev)
     if ($Msys2ReadOnly) { return }
-    $packages = @(Get-PDMsys2Packages | Sort-Object Name -Unique)
+    $packages = @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$IncludeRustifiedGitDev | Sort-Object Name -Unique)
     if (-not $packages.Count) { return }
     $installed = & (Join-Path $msysRoot 'usr\bin\pacman.exe') -Qq
     if ($LASTEXITCODE) { throw 'Cannot read the private package database.' }
