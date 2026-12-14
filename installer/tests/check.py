@@ -621,6 +621,8 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
                 'PD_MSYS2_ROOT="$1"\n'
                 'PD_SELECTION_MODE=explicit\n'
                 'PD_SELECTED_TOOLS=yazi,git,rustifiedgit,wezterm\n'
+                'PD_YAZI_HELPERS=0\n'
+                'PD_RUSTIFIEDGIT_DEV=0\n'
                 'PD_MSYS2_PRESERVE_INSTALLED=0\n'
                 'PD_MSYS2_READ_ONLY=0\n'
                 '. "$2/lib/msys2.sh"\n'
@@ -631,11 +633,18 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
             self.assertEqual(packages[:3], ["-S", "--needed", "--noconfirm"])
             self.assertIn("bash", packages)
             self.assertIn("git", packages)
-            self.assertIn("mingw-w64-ucrt-x86_64-rust", packages)
-            self.assertIn("mingw-w64-ucrt-x86_64-ffmpeg", packages)
             self.assertEqual(len(packages), len(set(packages)))
             self.assertNotIn("tmux", packages)
+            self.assertNotIn("mingw-w64-ucrt-x86_64-rust", packages)
+            self.assertNotIn("mingw-w64-ucrt-x86_64-ffmpeg", packages)
             self.assertNotIn("mingw-w64-ucrt-x86_64-fzf", packages)
+
+            log.write_text("")
+            helper_script = script.replace("PD_YAZI_HELPERS=0", "PD_YAZI_HELPERS=1")
+            subprocess.run([BASH, "-c", helper_script, "fixture", shell_path(msys), shell_path(ROOT)], check=True)
+            helper_packages = log.read_text().splitlines()
+            self.assertIn("mingw-w64-ucrt-x86_64-ffmpeg", helper_packages)
+            self.assertNotIn("mingw-w64-ucrt-x86_64-rust", helper_packages)
 
     def test_previews_never_call_installers_or_create_root(self):
         with tempfile.TemporaryDirectory(prefix="pd-check-") as directory:

@@ -10,10 +10,11 @@ $binDirectory = Join-Path $PlaygroundRoot 'bin'
 $configDirectory = Join-Path $PlaygroundRoot 'config'
 $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
 $msysRoot = Join-Path $installRoot 'msys2'
+$launcherMsysRoot = $msysRoot
 $headers = @{ 'User-Agent' = 'terminal-setup-test'; 'Accept' = 'application/vnd.github+json' }
 $Interactive = $false
 $OnlyCodex = $false
-$selectedTools = @()
+$selectedTools = @('copilot', 'pwsh', 'notepadpp', 'vscode')
 $PackageDirectory = ''
 $Offline = $false
 . (Join-Path $PSScriptRoot '..\lib\packages.ps1')
@@ -47,6 +48,20 @@ try {
         [IO.Directory]::CreateDirectory($directory) | Out-Null
     }
     . (Join-Path $PSScriptRoot '..\lib\portable.ps1')
+    $manualCode = Join-Path $installRoot 'vscode\manual\Code.exe'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $manualCode)) | Out-Null
+    Add-Type -OutputAssembly $manualCode -OutputType ConsoleApplication -TypeDefinition @'
+using System;
+public class VSCodeFixture {
+    public static int Main(string[] args) {
+        Console.WriteLine("Code fixture");
+        return 0;
+    }
+}
+'@
+    $manualCodeCommand = Join-Path (Split-Path -Parent $manualCode) 'bin\code.cmd'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $manualCodeCommand)) | Out-Null
+    [IO.File]::WriteAllText($manualCodeCommand, "@echo off`necho Code fixture`nexit /b 0`n")
     Install-PortableWindowsTools
     $btop = Install-ZipTool -Repo 'aristocratos/btop4win' -Pattern '^btop4win-x64\.zip$' -Name 'btop' -Executable 'btop4win.exe'
     Configure-Btop -Executable $btop
@@ -67,6 +82,28 @@ try {
     $codeLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'code\code.cmd'))
     if (-not $codeLauncher.Contains('set "VSCODE_PORTABLE=%PD_ROOT%\config\vscode"')) { throw 'VS Code portable data is not relocatable.' }
     if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousUserPath) { throw 'Portable installs changed persistent PATH.' }
+
+    $manualRoot = Join-Path ([IO.Path]::GetTempPath()) ('terminal-portable-vscode-' + [Guid]::NewGuid().ToString('N'))
+    $PlaygroundRoot = $manualRoot
+    $installRoot = Join-Path $manualRoot 'install'
+    $configDirectory = Join-Path $manualRoot 'config'
+    $selectedTools = @('vscode')
+    try {
+        $manualCode = Join-Path $installRoot 'vscode\manual\Code.exe'
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $manualCode)) | Out-Null
+        [IO.File]::WriteAllText($manualCode, 'fixture')
+        Install-PortableWindowsTools
+        if ($env:PD_CODE_EXE -cne $manualCode) { throw 'VS Code did not reuse the manually installed executable.' }
+        Remove-Item -LiteralPath $manualCode
+        $missingVscodeFailed = $false
+        try { Install-PortableWindowsTools } catch {
+            $missingVscodeFailed = $_.Exception.Message.Contains('Download the Windows x64 ZIP')
+        }
+        if (-not $missingVscodeFailed) { throw 'A missing VS Code selection did not fail with manual-install instructions.' }
+    } finally {
+        if (Test-Path -LiteralPath $manualRoot) { Remove-Item -LiteralPath $manualRoot -Recurse -Force }
+        $env:PD_CODE_EXE = $savedEnvironment['PD_CODE_EXE']
+    }
     Write-Host 'Native portable tools and their launchers passed.'
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process') }

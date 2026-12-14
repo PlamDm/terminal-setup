@@ -18,7 +18,7 @@ $names = @('PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PATH', 'BASH_EN
     'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE',
     'PD_PWSH_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME',
     'PD_OS', 'PD_MSYS_FIXTURE_LOG', 'PD_MSYS_FIXTURE_PACKAGES',
-    'PD_MSYS_FIXTURE_QUERY_FAIL', 'PD_MSYS_FIXTURE_CHANGE_EXISTING')
+    'PD_MSYS_FIXTURE_QUERY_FAIL', 'PD_MSYS_FIXTURE_CHANGE_EXISTING', 'PD_YAZI_HELPERS')
 $saved = @{}
 foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
@@ -120,7 +120,7 @@ public class Msys2Fixture {
     }
     $env:PD_MSYS_FIXTURE_PACKAGES = $packages -join "`n"
     function Get-PDMsys2Packages {
-        param([switch] $IncludeRustifiedGitDev)
+        param([switch] $IncludeRustifiedGitDev, [switch] $WithYaziHelpers)
         if ($OnlyCodex) { return }
         if ($script:widePackages) {
             foreach ($index in 1..250) {
@@ -138,9 +138,12 @@ public class Msys2Fixture {
                 mingw-w64-ucrt-x86_64-fzf { @('fzf') }
                 default { @('yazi') }
             }
+            if (-not $WithYaziHelpers) { $features = @($features | Where-Object { $_ -ne 'yazi' }) }
             $selected = $env:PD_SELECTION_MODE -ne 'explicit' -or
                 @($features | Where-Object { $_ -in $env:PD_SELECTED_TOOLS.Split(',') }).Count -gt 0
             if ($IncludeRustifiedGitDev -and $features -contains 'rustifiedgit') { $selected = $true }
+            if (-not $IncludeRustifiedGitDev -and
+                $name -in @('mingw-w64-ucrt-x86_64-rust', 'mingw-w64-ucrt-x86_64-fzf')) { $selected = $false }
             if (-not $selected) { continue }
             [pscustomobject]@{Name=$name; Url="https://example.invalid/$name.fixture.pkg.tar.zst"; Sha256=('a' * 64); Signature=''}
         }
@@ -207,19 +210,26 @@ public class Msys2Fixture {
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Read-only MSYS2 setup changed existing files.'
 
     $env:PD_SELECTION_MODE = 'explicit'
-    $env:PD_SELECTED_TOOLS = 'yazi,wezterm'
+    $env:PD_SELECTED_TOOLS = 'yazi,git,wezterm'
     $env:PD_MSYS_FIXTURE_PACKAGES = 'bash'
     [IO.File]::WriteAllText($env:PD_MSYS_FIXTURE_LOG, '')
     Initialize-Msys2 -PreserveInstalled $true
     $selectedPackages = [IO.File]::ReadAllText((Join-Path $msysRoot 'usr\bin\installed'))
-    Assert ($selectedPackages.Contains('git') -and
-        $selectedPackages.Contains('mingw-w64-ucrt-x86_64-ffmpeg') -and
+    Assert ($selectedPackages.Contains('git.pkg.tar.zst') -and
+        -not $selectedPackages.Contains('mingw-w64-ucrt-x86_64-ffmpeg') -and
         -not $selectedPackages.Contains('mingw-w64-ucrt-x86_64-rust')) `
-        "Selected Yazi runtime dependencies were incorrect: $selectedPackages"
+        "The minimal Yazi runtime package selection was incorrect: $selectedPackages"
     Assert (-not $selectedPackages.Contains('tmux.pkg.tar') -and
         -not $selectedPackages.Contains('mingw-w64-ucrt-x86_64-fzf')) 'Unselected MSYS2 tools were requested.'
     Remove-Item -LiteralPath (Join-Path $msysRoot 'usr\bin\installed')
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Selected-package preflight changed existing MSYS2 files.'
+    Initialize-Msys2 -PreserveInstalled $true -WithYaziHelpers $true
+    $helperPackages = [IO.File]::ReadAllText((Join-Path $msysRoot 'usr\bin\installed'))
+    Assert ($helperPackages.Contains('mingw-w64-ucrt-x86_64-ffmpeg') -and
+        -not $helperPackages.Contains('mingw-w64-ucrt-x86_64-rust')) `
+        "Opt-in Yazi helpers were not installed without a compiler toolchain: $helperPackages"
+    Remove-Item -LiteralPath (Join-Path $msysRoot 'usr\bin\installed')
+    Assert ((Get-Msys2Snapshot) -ceq $before) 'Yazi helper package preflight changed existing MSYS2 files.'
     $env:PD_SELECTED_TOOLS = 'git'
     $env:PD_MSYS_FIXTURE_PACKAGES = 'bash'
     Initialize-Msys2 -PreserveInstalled $true -RustifiedGitDev $true

@@ -2,9 +2,10 @@
 
 A folder-owned launcher and verified package installer for **Bash, Git, tmux,
 Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
-**Notepad++ and PowerShell 7 on Windows**. Yazi includes its preview/search
-dependencies in the full install; WezTerm includes a private JetBrainsMono
-Nerd Font.
+**Notepad++ and PowerShell 7 on Windows**. The Windows default favors portable
+binaries and skips Yazi's large optional MSYS2 helper packages; WezTerm is
+opt-in and VS Code is downloaded manually. WezTerm includes a private
+JetBrainsMono Nerd Font.
 
 The default output is **the repository's `personal-tools` folder**, beside the
 `installer` folder, regardless of the current working directory. Installed
@@ -24,7 +25,7 @@ Generated files go to the sibling `personal-tools` folder by default.
 
 ```powershell
 # Native x64 Windows PowerShell 5.1 or newer:
-& C:\path\terminal-setup\installer\install.ps1 -Tools bash,tmux,yazi,fzf,copilot
+& C:\path\terminal-setup\installer\install.ps1
 . "C:\path\terminal-setup\personal-tools\activate.ps1"
 ```
 
@@ -34,16 +35,29 @@ bash /path/terminal-setup/installer/install.sh --tools bash,tmux,yazi,fzf,copilo
 source /path/terminal-setup/personal-tools/activate.sh
 ```
 
-Omit `-Tools` / `--tools` to request the full supported set. Tool IDs are
-`bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`, `rustifiedgit`,
-`codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and `pwsh`.
-Selecting Copilot on Windows also selects its private PowerShell 7 dependency.
-Windows non-profile installs use MSYS2 as an installer runtime even for a
-smaller selection.
+On Windows, omitting `-Tools` selects Yazi, fzf, RustifiedGit, btop and VS Code;
+Git is added as a runtime dependency. WezTerm and other supported tools remain
+available through `-Tools` or `-Interactive`. VS Code is not auto-downloaded:
+the installer opens its official download page, continues with other tools, and
+asks you to extract the Windows x64 ZIP under
+`personal-tools\install\vscode\manual`, then rerun to register it. The Unix
+installers still select the full supported set when `--tools` is omitted.
+Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
+`rustifiedgit`, `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and
+`pwsh`. Selecting Copilot on Windows also selects its private PowerShell 7
+dependency. Windows non-profile installs use a private MSYS2 runtime; its
+default package selection includes Git but no compiler toolchain or Yazi helper
+closure.
+
+Use `-WithYaziHelpers` when you want Yazi's optional MSYS2 preview/search
+dependencies. This installs the larger helper closure, but still does not
+install the Yazi or RustifiedGit compiler toolchains.
 
 Use `-PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to choose another
 output root. `-DryRun` / `--dry-run` previews without creating the root.
 `-OnlyCodex` / `--only-codex` selects only Codex.
+Run `.\installer\install.ps1 -Help` for the Windows option summary (`-?` shows
+PowerShell's parameter syntax).
 
 For the normal Windows d_t Bash environment, use the `dt-shell` profile:
 
@@ -70,7 +84,8 @@ the generated script manually or add a line like this to d_t's `.bashrc`:
 The activation script appends selected personal-tools launchers, preserving
 commands already provided by d_t. Optional Yazi helpers are reused from d_t
 when available and skipped when missing. Existing unselected tools are left in
-place.
+place. `-WithYaziHelpers` cannot be used with this profile because d_t MSYS2 is
+read-only.
 
 ### RustifiedGit release and development checkout
 
@@ -196,7 +211,8 @@ Representative pins include PowerShell **7.6.10**, Copilot **1.0.109**, Codex
 **0.167.1**, VS Code **1.146.0**, Yazi **26.9.1**, fzf **0.75.0**,
 RustifiedGit **0.1.3**, and WezTerm's upstream stable
 **20240203-110809-5046fc22** release. The locks, not this overview, are
-authoritative; package versions can differ by platform.
+authoritative; package versions can differ by platform. Windows VS Code is
+intentionally not fetched from its lock; the user supplies the portable ZIP.
 
 Windows downloads use native PowerShell/.NET HTTPS with **existing Windows
 system trust**. The launcher does not import/export corporate or public
@@ -244,7 +260,8 @@ Archive names are `SHA256-URL_basename`. Every reused or imported archive is
 verified. A missing or corrupt archive fails, rather than falling back to the
 network in offline mode. Include all dependencies for the selected tools.
 Windows Yazi, fzf, and RustifiedGit use pinned release executables and can be
-included in a verified offline bundle. Unix RustifiedGit source builds still
+included in a verified offline bundle. Windows VS Code is a manual download and
+is not included in the bundle. Unix RustifiedGit source builds still
 cannot be captured in a locked download-only bundle because `main` moves. An
 offline Unix RustifiedGit installation requires an existing local clone with
 cached `origin/main` and Cargo dependencies; it never fetches or updates the
@@ -266,7 +283,7 @@ terminal-setup/
       init/                       repo manifest initializer (pt_init.cmd, pt_init.sh, pt_init.py)
       reset/                      repo-client cleanup helper (pt_reset.sh)
     install/                     portable applications and private runtimes
-      msys2/                     Windows runtime, libraries and build tools
+      msys2/                     Windows runtime and selected libraries
       conda/                     Unix binary environments and dependencies
     templates/                   editable copies of default configuration
     config/                      editable managed configuration
@@ -395,9 +412,11 @@ Unix binary prefixes retain exact lock identities and validate executables;
 changed locks require an explicit migration, not a background update.
 Unreviewed source-ref overrides are rejected.
 
-Yazi includes `file`, FFmpeg, 7-Zip, jq, Poppler, fd, ripgrep, zoxide, resvg and
-ImageMagick (plus platform dependencies such as Ghostscript). Core Yazi remains
-usable; **this bundle does not provide full Wayland clipboard parity**.
+Windows' default Yazi install omits `file`, FFmpeg, 7-Zip, jq, Poppler, fd,
+ripgrep, zoxide, resvg and ImageMagick; use `-WithYaziHelpers` for those
+optional previews/search integrations. Core Yazi remains usable without them.
+Unix installs retain their platform-specific helper dependencies. **This bundle
+does not provide full Wayland clipboard parity**.
 Enter opens an action chooser for the OS default app, RustifiedGit, VS Code
 and, on Windows, Notepad++. Right/`l` retains directory navigation.
 

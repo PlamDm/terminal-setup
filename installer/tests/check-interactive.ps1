@@ -33,12 +33,27 @@ Assert (-not (Test-PDInstallPath -Path 'D:\my tools')) 'A path containing spaces
 Assert (-not (Test-PDInstallPath -Path 'D:\')) 'A drive root was accepted as the playground.'
 
 $powerShellPath = (Get-Process -Id $PID).Path
+$helpOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -Help 2>&1
+Assert ($LASTEXITCODE -eq 0) 'The PowerShell installer help command failed.'
+$helpText = $helpOutput -join "`n"
+foreach ($required in @('-Profile dt-shell', '-DevToolsRoot DIR', '-WithYaziHelpers', '-Help, -h')) {
+    Assert ($helpText.Contains($required)) "The PowerShell installer help omitted $required."
+}
 $defaultPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The installer default-root dry run failed.'
 $expectedRoot = Join-Path (Split-Path -Parent $repository) 'personal-tools'
 Assert (($defaultPreview -join "`n").Contains("Preview only; root: $expectedRoot")) `
     'The Windows install root does not default to the repository personal-tools folder.'
+$defaultPlan = $defaultPreview -join "`n"
+$expectedDefaultTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode', 'git')
+$missingDefaultTools = @($expectedDefaultTools | Where-Object { -not $defaultPlan.Contains($_) })
+Assert ($defaultPlan.Contains('Selected tools and dependencies:') -and
+    $missingDefaultTools.Count -eq 0) `
+    'The Windows default does not select the portable tools and their Git dependency.'
+Assert ($defaultPlan.Contains('Skip the large optional MSYS2 Yazi preview/search helper packages.')) `
+    'The Windows default does not explain that optional Yazi helpers are skipped.'
 $devPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -RustifiedGitDev 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit development dry run failed.'
@@ -69,6 +84,18 @@ Assert ($LASTEXITCODE -eq 0 -and ($dtOverride -join "`n").Contains('Selected too
 $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
+    $dtHelpers = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
+        -WithYaziHelpers -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
+    $dtHelpersExitCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+Assert ($dtHelpersExitCode -ne 0 -and ($dtHelpers -join "`n").Contains('d_t MSYS2 runtime is read-only')) `
+    'The d_t-shell profile accepted a request to modify read-only MSYS2.'
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
     $downloadOnlyPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
         -File (Join-Path $repository 'install.ps1') -DryRun -DownloadOnly -Tools rustifiedgit 2>&1
     $downloadOnlyExitCode = $LASTEXITCODE
@@ -91,7 +118,8 @@ Assert ($invalidRootExitCode -ne 0) 'The installer accepted a playground path co
 
 $ast = [Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $repository 'install.ps1'), [ref]$null, [ref]$null)
-foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools')) {
+foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools', 'Find-InstalledTool',
+    'Resolve-PDManualVSCodeSelection')) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
@@ -117,6 +145,25 @@ Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -notcontains
 $selectedTools = @('vscode')
 Assert (Test-PDSelected 'vscode') 'The selected VS Code feature was not enabled.'
 Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selection or a dependent feature.'
+
+$manualRoot = Join-Path ([IO.Path]::GetTempPath()) ('terminal-manual-vscode-' + [Guid]::NewGuid().ToString('N'))
+try {
+    $PlaygroundRoot = $manualRoot
+    $installRoot = Join-Path $manualRoot 'install'
+    $manualVscode = Resolve-PDManualVSCodeSelection -SelectedTools @('vscode', 'yazi') -Offline
+    Assert ($manualVscode.Pending -and $manualVscode.SelectedTools -contains 'yazi' -and
+        $manualVscode.SelectedTools -notcontains 'vscode') `
+        'A missing VS Code selection was not deferred while retaining other tools.'
+    $manualExecutable = Join-Path $installRoot 'vscode\manual\Code.exe'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $manualExecutable)) | Out-Null
+    [IO.File]::WriteAllText($manualExecutable, 'fixture')
+    $manualVscode = Resolve-PDManualVSCodeSelection -SelectedTools @('vscode', 'yazi') -Offline
+    Assert (-not $manualVscode.Pending -and $manualVscode.SelectedTools -contains 'vscode' -and
+        $manualVscode.SelectedTools -contains 'yazi') `
+        'A manually installed VS Code selection was not preserved for installation.'
+} finally {
+    if (Test-Path -LiteralPath $manualRoot) { Remove-Item -LiteralPath $manualRoot -Recurse -Force }
+}
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('terminal-interactive-' + [Guid]::NewGuid().ToString('N'))
 $externalMsys = Join-Path ([IO.Path]::GetTempPath()) ('terminal-external-msys-' + [Guid]::NewGuid().ToString('N'))

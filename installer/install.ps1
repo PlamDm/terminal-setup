@@ -1,6 +1,32 @@
 #requires -Version 5.1
+<#
+.SYNOPSIS
+Install portable terminal tools under personal-tools.
+
+.DESCRIPTION
+The Windows default selects prebuilt Yazi, fzf, RustifiedGit and btop. VS Code
+is downloaded manually. Use -Profile dt-shell to reuse d_t MSYS2 read-only and
+generate a sourceable activation script without editing d_t startup files.
+
+.PARAMETER Help
+Print the installer options.
+
+.PARAMETER Profile
+Select the dt-shell profile.
+
+.PARAMETER WithYaziHelpers
+Install optional Yazi preview and search packages in private MSYS2.
+
+.EXAMPLE
+.\install.ps1 -Help
+
+.EXAMPLE
+.\install.ps1 -Profile dt-shell
+#>
 [CmdletBinding()]
 param(
+    [Alias('h')]
+    [switch] $Help,
     [switch] $DryRun,
     [switch] $Interactive,
     [switch] $OnlyCodex,
@@ -14,6 +40,7 @@ param(
     [switch] $Offline,
     [switch] $DownloadOnly,
     [switch] $RustifiedGitDev,
+    [switch] $WithYaziHelpers,
     [ValidatePattern('^[A-Za-z]:[\\/][A-Za-z0-9._\\/-]+$')]
     [string] $Msys2Root,
     [string] $Msys2SearchPath,
@@ -23,6 +50,35 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($Help) {
+    @'
+Usage: install.ps1 [options]
+
+Windows default: install prebuilt Yazi, fzf, btop and RustifiedGit; VS Code
+is a manual download. Output defaults to the repository's personal-tools folder.
+
+  -Tools LIST             Select comma-separated tool IDs.
+  -Profile dt-shell       Reuse d_t MSYS2 read-only; generate activate-dt.sh.
+  -DevToolsRoot DIR       Select the d_t root for -Profile dt-shell.
+  -WithYaziHelpers        Install optional Yazi MSYS2 preview/search helpers.
+  -Interactive            Choose the root and tools interactively.
+  -OnlyCodex              Install only Codex.
+  -RustifiedGitDev        Prepare a RustifiedGit source/development checkout.
+  -DownloadOnly           Prepare a verified offline package bundle.
+  -PackageDirectory DIR   Use verified packages from a local bundle.
+  -Offline                Never download missing packages.
+  -Msys2Root DIR          Reuse an existing MSYS2 installation.
+  -Msys2SearchPath DIR    Search below a folder for an MSYS2 installation.
+  -UseExistingMsys2       Find and reuse an existing MSYS2 installation.
+  -Msys2ReadOnly          Reuse installed MSYS2 packages without modifying them.
+  -PlaygroundRoot DIR     Choose another installation root.
+  -DryRun                 Preview selections without changing files.
+  -Activate               Opt into persistent PATH registration.
+  -NoActivate             Leave persistent PATH and profiles unchanged.
+  -Help, -h               Show this help.
+'@ | Write-Output
+    exit 0
+}
 if (-not $PSBoundParameters.ContainsKey('PlaygroundRoot')) {
     $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'personal-tools'
 }
@@ -51,6 +107,10 @@ if ($RustifiedGitDev -and -not $PSBoundParameters.ContainsKey('Tools') -and -not
 } elseif ($RustifiedGitDev -and $selectedTools -notcontains 'git') {
     $selectedTools += 'git'
 }
+if (-not $PSBoundParameters.ContainsKey('Tools') -and -not $Interactive -and
+    -not $OnlyCodex -and -not $RustifiedGitDev) {
+    $selectedTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode')
+}
 . (Join-Path $PSScriptRoot 'lib\interactive.ps1')
 . (Join-Path $PSScriptRoot 'lib\packages.ps1')
 if ($Profile -and $Profile -ine 'dt-shell') {
@@ -62,6 +122,9 @@ if ($DevToolsRoot -and $Profile -ine 'dt-shell') {
 if ($Profile -ieq 'dt-shell') {
     if ($OnlyCodex -or $Interactive -or $RustifiedGitDev -or $Activate) {
         throw '-Profile dt-shell cannot be combined with -OnlyCodex, -Interactive, -RustifiedGitDev or -Activate.'
+    }
+    if ($WithYaziHelpers) {
+        throw '-WithYaziHelpers cannot be combined with -Profile dt-shell because the selected d_t MSYS2 runtime is read-only.'
     }
     if ($Msys2SearchPath -or $UseExistingMsys2) {
         throw '-Profile dt-shell selects a specific read-only MSYS2 root; do not combine it with -Msys2SearchPath or -UseExistingMsys2.'
@@ -149,7 +212,8 @@ function Resolve-PDSelectedTools {
     if ($resolved -contains 'copilot' -and $resolved -notcontains 'pwsh') {
         $resolved += 'pwsh'
     }
-    if (($RustifiedGitDev -or ($resolved -contains 'rustifiedgit' -and -not $DtShellProfile)) -and
+    if (($RustifiedGitDev -or (-not $DtShellProfile -and
+            ($resolved -contains 'yazi' -or $resolved -contains 'rustifiedgit'))) -and
         $resolved -notcontains 'git') {
         $resolved += 'git'
     }
@@ -213,6 +277,24 @@ function Find-InstalledTool {
         if ($active.Count -eq 1) { return $active[0].FullName }
     }
     throw "Multiple installed versions of $Name were found, but no unique active version is recorded in $manifest. No version was changed."
+}
+function Resolve-PDManualVSCodeSelection {
+    param([string[]] $SelectedTools, [switch] $Offline)
+    $resolved = @($SelectedTools)
+    $manualDirectory = Join-Path $installRoot 'vscode\manual'
+    if ($resolved -notcontains 'vscode' -or
+        (Find-InstalledTool -Name 'vscode' -Executable 'Code.exe')) {
+        return [pscustomobject]@{ SelectedTools = $resolved; Pending = $false; Directory = $manualDirectory }
+    }
+    if (-not $Offline) {
+        Start-Process -FilePath 'https://code.visualstudio.com/Download'
+    }
+    Write-Host "[playground] VS Code is not downloaded automatically. Extract the Windows x64 ZIP so Code.exe is under $manualDirectory, then rerun."
+    return [pscustomobject]@{
+        SelectedTools = @($resolved | Where-Object { $_ -ne 'vscode' })
+        Pending = $true
+        Directory = $manualDirectory
+    }
 }
 function Install-ZipTool {
     param([string] $Repo, [string] $Pattern, [string] $Name, [string] $Executable)
@@ -395,7 +477,12 @@ function ConvertTo-Msys2Path {
     return $converted
 }
 function Initialize-Msys2 {
-    param([bool] $PreserveInstalled, [bool] $ReadOnly = $false, [bool] $RustifiedGitDev = $false)
+    param(
+        [bool] $PreserveInstalled,
+        [bool] $ReadOnly = $false,
+        [bool] $RustifiedGitDev = $false,
+        [bool] $WithYaziHelpers = $false
+    )
     $bash = Join-Path $msysRoot 'usr\bin\bash.exe'
     $env:PD_MSYS2_PRESERVE_INSTALLED = if ($PreserveInstalled) { '1' } else { '0' }
     $env:PD_MSYS2_READ_ONLY = if ($ReadOnly) { '1' } else { '0' }
@@ -409,11 +496,11 @@ function Initialize-Msys2 {
     if ($PreserveInstalled -and $ReadOnly) {
         Write-Host '[playground] Reusing MSYS2 read-only; selected unavailable tools will fail explicitly.'
     } elseif ($PreserveInstalled) {
-        Install-PDLockedMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev
+        Install-PDLockedMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev -WithYaziHelpers:$WithYaziHelpers
     } else {
         Invoke-Checked -Program $bash -Arguments @('--noprofile', '--norc', '-c',
             '/usr/bin/pacman-key --init && /usr/bin/pacman-key --populate msys2; result=$?; GNUPGHOME=/etc/pacman.d/gnupg /usr/bin/gpgconf --kill all; exit $result')
-        Install-PDLockedMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev
+        Install-PDLockedMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev -WithYaziHelpers:$WithYaziHelpers
     }
     $env:PD_MSYS2_PACKAGES_READY = '1'
 }
@@ -763,6 +850,7 @@ function Write-YaziIntegrationLaunchers {
             [IO.Directory]::CreateDirectory($launcherDirectory) | Out-Null
             Move-Item -LiteralPath $legacyPath -Destination $path
         }
+        [IO.Directory]::CreateDirectory($launcherDirectory) | Out-Null
         $content = @(
             '@echo off',
             'rem Managed by terminal-setup.',
@@ -923,9 +1011,17 @@ if ($DryRun) {
     }
     if (Test-PDSelected yazi) {
         Write-Host '[playground] Install the pinned prebuilt Yazi release; on Windows its cache/state use Windows AppData.'
+        if ($WithYaziHelpers) {
+            Write-Host '[playground] Install optional MSYS2 preview/search helpers; the compiler toolchain remains excluded.'
+        } else {
+            Write-Host '[playground] Skip the large optional MSYS2 Yazi preview/search helper packages.'
+        }
     }
     if (Test-PDSelected rustifiedgit) {
         Write-Host '[playground] Install the pinned RustifiedGit release executable.'
+    }
+    if (Test-PDSelected vscode) {
+        Write-Host "[playground] VS Code is a manual download: extract the Windows x64 ZIP under $(Join-Path $installRoot 'vscode\manual') and rerun."
     }
     if ($DownloadOnly) {
         Write-Host "[playground] Verify an offline bundle in $cacheDirectory without installing tools or profiles."
@@ -943,14 +1039,18 @@ if ($DownloadOnly) {
     foreach ($directory in @($cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
     $ids = @()
     if ($Profile -ine 'dt-shell') { $ids += 'msys2' }
-    foreach ($id in @('wezterm', 'btop', 'copilot', 'pwsh', 'notepadpp', 'vscode', 'codex', 'yazi', 'fzf', 'rustifiedgit')) {
+    foreach ($id in @('wezterm', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex', 'yazi', 'fzf', 'rustifiedgit')) {
         if (Test-PDSelected $id) { $ids += $id }
+    }
+    if (Test-PDSelected vscode) {
+        Write-Host "[playground] VS Code is not included in the offline bundle; extract its Windows x64 ZIP under $(Join-Path $installRoot 'vscode\manual') yourself."
     }
     if (Test-PDSelected wezterm) { $ids += 'font' }
     $downloads = @()
     foreach ($id in $ids) { $package = Get-PDPackage $id; $downloads += [pscustomobject]@{Url = $package.Url; Sha256 = $package.Sha256} }
     if (-not $Msys2ReadOnly) {
-        $downloads += @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev | Sort-Object Name -Unique)
+        $downloads += @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev `
+            -WithYaziHelpers:$WithYaziHelpers | Sort-Object Name -Unique)
     }
     Save-PDLockedFiles $downloads
     Write-Host "[playground] Verified offline bundle is ready in $cacheDirectory. No tools or profiles were installed."
@@ -1045,6 +1145,14 @@ if ($Interactive -and -not $OnlyCodex) {
 } elseif ($Interactive) {
     $selectedTools = @('codex')
 }
+$manualVscode = Resolve-PDManualVSCodeSelection -SelectedTools $selectedTools -Offline:$Offline
+$selectedTools = @($manualVscode.SelectedTools)
+$manualVscodeDirectory = $manualVscode.Directory
+$manualVscodePending = [bool]$manualVscode.Pending
+if ($manualVscodePending -and $selectedTools.Count -eq 0) {
+    Write-Host '[playground] No other tools were selected; install VS Code manually and rerun to register its launcher.'
+    exit 0
+}
 foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) {
     [IO.Directory]::CreateDirectory($directory) | Out-Null
 }
@@ -1054,7 +1162,7 @@ $msysConfigRoot = if ($launcherMsysRoot.StartsWith($PlaygroundRoot.TrimEnd('\') 
     $launcherMsysRoot.Substring($PlaygroundRoot.TrimEnd('\').Length + 1).Replace('\', '/')
 } else { $launcherMsysRoot }
 [IO.File]::WriteAllText((Join-Path $configDirectory 'path\msys2-root.txt'), $msysConfigRoot + [Environment]::NewLine)
-$environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_RUSTIFIEDGIT_DEV', 'PD_PROFILE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_FZF_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_RUSTIFIEDGIT_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE', 'PD_PWSH_EXE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'PD_USER_HOME', 'BASH_ENV', 'PATH')
+$environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_YAZI_HELPERS', 'PD_RUSTIFIEDGIT_DEV', 'PD_PROFILE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_FZF_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_RUSTIFIEDGIT_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE', 'PD_PWSH_EXE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'PD_USER_HOME', 'BASH_ENV', 'PATH')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
@@ -1068,6 +1176,7 @@ try {
     $env:PD_MSYS2_READY = '1'
     $env:PD_SELECTION_MODE = if ($Interactive -or $selectedTools.Count) { 'explicit' } else { 'all' }
     $env:PD_SELECTED_TOOLS = $selectedTools -join ','
+    $env:PD_YAZI_HELPERS = if ($WithYaziHelpers) { '1' } else { '0' }
     $env:PD_RUSTIFIEDGIT_DEV = if ($RustifiedGitDev) { '1' } else { '0' }
     $env:PD_PROFILE = if ($Profile) { $Profile.ToLowerInvariant() } else { '' }
     if ($Profile -ieq 'dt-shell') {
@@ -1093,7 +1202,7 @@ try {
     }
     $bash = Join-Path $msysRoot 'usr\bin\bash.exe'
     Initialize-Msys2 -PreserveInstalled $msys2.PreserveInstalled -ReadOnly $Msys2ReadOnly `
-        -RustifiedGitDev:$RustifiedGitDev
+        -RustifiedGitDev:$RustifiedGitDev -WithYaziHelpers:$WithYaziHelpers
     if (Test-PDSelected 'wezterm') {
         $env:PD_WEZTERM_EXE = Install-ZipTool -Repo 'wezterm/wezterm' -Pattern '^WezTerm-windows-.*\.zip$' -Name 'wezterm' -Executable 'wezterm.exe'
     }
@@ -1136,7 +1245,14 @@ if (Test-PDSelected 'wezterm') {
     }
     & $consoleSetup -PlaygroundRoot $PlaygroundRoot
 }
-if ($Profile -ieq 'dt-shell') {
+if ($manualVscodePending) {
+    Write-Host "[playground] Other selected tools are installed. VS Code remains required; extract its Windows x64 ZIP under $manualVscodeDirectory and rerun."
+    if ($NoActivate) {
+        Write-Host ('[playground] Load extra tools in PowerShell with: . "' + $configDirectory + '\shell\env-extra.ps1"')
+    } else {
+        Write-Host "[playground] Restart existing terminals/apps to inherit $binDirectory and managed script directories."
+    }
+} elseif ($Profile -ieq 'dt-shell') {
     $activationPath = $PlaygroundRoot.Replace('\', '/') + '/activate-dt.sh'
     Write-Host ('[playground] Source this from d_t Bash (or add it to d_t .bashrc): . "' + $activationPath + '"')
 } elseif ($NoActivate) {

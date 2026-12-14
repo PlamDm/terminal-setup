@@ -1,10 +1,6 @@
 # Shared package requirements for new and existing MSYS2 installations.
 PD_MSYS2_PACKAGES=(
-  bash tmux git file
-  mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-fzf
-  mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-7zip mingw-w64-ucrt-x86_64-jq
-  mingw-w64-ucrt-x86_64-poppler mingw-w64-ucrt-x86_64-fd mingw-w64-ucrt-x86_64-ripgrep
-  mingw-w64-ucrt-x86_64-zoxide mingw-w64-ucrt-x86_64-resvg mingw-w64-ucrt-x86_64-imagemagick
+  bash tmux git
 )
 
 pd_msys2_feature_selected() {
@@ -25,9 +21,9 @@ pd_install_msys2_packages() (
         pd_msys2_feature_selected rustifiedgit; then
       pd_packages+=(git)
     fi
-    if pd_msys2_feature_selected yazi; then
+    if pd_msys2_feature_selected yazi && [ "${PD_YAZI_HELPERS:-0}" = 1 ]; then
       pd_packages+=(
-        file mingw-w64-ucrt-x86_64-rust
+        file
         mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-7zip
         mingw-w64-ucrt-x86_64-jq mingw-w64-ucrt-x86_64-poppler
         mingw-w64-ucrt-x86_64-fd mingw-w64-ucrt-x86_64-ripgrep
@@ -35,8 +31,7 @@ pd_install_msys2_packages() (
         mingw-w64-ucrt-x86_64-imagemagick
       )
     fi
-    if pd_msys2_feature_selected fzf; then pd_packages+=(mingw-w64-ucrt-x86_64-fzf); fi
-    if pd_msys2_feature_selected rustifiedgit || [ "${PD_RUSTIFIEDGIT_DEV:-0}" = 1 ]; then
+    if [ "${PD_RUSTIFIEDGIT_DEV:-0}" = 1 ]; then
       pd_packages+=(mingw-w64-ucrt-x86_64-rust)
     fi
     local pd_unique_packages=("${pd_packages[0]}") pd_seen pd_existing

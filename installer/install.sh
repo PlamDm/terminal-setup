@@ -439,6 +439,15 @@ register_available_command() {
   fi
 }
 
+register_optional_command() {
+  local pd_name="$1" pd_target="$2"
+  if [ -x "$pd_target" ]; then
+    register_command "$pd_name" "$pd_target"
+  else
+    log "Skipping optional Yazi helper '$pd_name'; it is unavailable in this MSYS2 runtime."
+  fi
+}
+
 pd_windows_command_selected() {
   case "$1" in
     bash|git|tmux|fzf|yazi|rustifiedgit|wezterm|btop|codex|copilot)
@@ -543,11 +552,7 @@ if pd_selected wezterm && [ "$PD_OS" = windows ]; then
 fi
 if pd_selected yazi; then
   if [ "$PD_OS" = windows ] && [ ! -x "$PD_TOOL_BIN/7z.exe" ] && [ ! -x "$PD_TOOL_BIN/7zz.exe" ]; then
-    if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then
-      log "Skipping optional Yazi archive preview; 7-Zip is unavailable in read-only MSYS2."
-    else
-      die "Selected Yazi helper '7-Zip' is unavailable."
-    fi
+    log "Skipping optional Yazi archive preview; 7-Zip is unavailable in this MSYS2 runtime."
   fi
   for pd_cmd in file ffmpeg ffprobe 7z 7zz jq pdftoppm pdftotext pdfinfo fd rg zoxide resvg magick xclip wl-copy wl-paste gio; do
     pd_suffix=""; if [ "$PD_OS" = windows ]; then pd_suffix=.exe; fi
@@ -557,11 +562,7 @@ if pd_selected yazi; then
     elif [ "$PD_OS" = windows ]; then
       case "$pd_cmd" in
         ffmpeg|ffprobe|jq|pdftoppm|pdftotext|pdfinfo|fd|rg|zoxide|resvg|magick)
-          if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then
-            log "Skipping optional Yazi helper '$pd_cmd'; it is unavailable in read-only MSYS2."
-          else
-            register_available_command "$pd_cmd" "$PD_TOOL_BIN/$pd_cmd.exe"
-          fi ;;
+          register_optional_command "$pd_cmd" "$PD_TOOL_BIN/$pd_cmd.exe" ;;
       esac
     fi
   done

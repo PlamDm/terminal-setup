@@ -117,10 +117,12 @@ public class PackageFixture {
     Set-Item Function:Test-PDSelected $selectedDefinition.Body.GetScriptBlock()
     $Interactive = $false
     $OnlyCodex = $false
-    $selectedTools = @('yazi', 'fzf', 'rustifiedgit')
+    $selectedTools = @('yazi', 'fzf', 'rustifiedgit', 'git')
     $runtimeMsysPackages = @(Get-PDMsys2Packages)
-    Assert (@($runtimeMsysPackages | Where-Object { $_.Feature -eq 'yazi' }).Count -gt 0) `
-        'The Yazi runtime helper package closure is missing.'
+    Assert (@($runtimeMsysPackages | Where-Object { $_.Feature -eq 'yazi' }).Count -eq 0) `
+        'The default Windows Yazi selection includes optional MSYS2 helper packages.'
+    Assert (@($runtimeMsysPackages | Where-Object { $_.Feature -eq 'git' }).Count -gt 0) `
+        'The portable Windows tools lost their locked Git runtime dependency.'
     Assert (@($runtimeMsysPackages | Where-Object { $_.Feature -in @('fzf', 'rustifiedgit') }).Count -eq 0) `
         'Prebuilt fzf or RustifiedGit still selects MSYS2 packages.'
     Assert (@($runtimeMsysPackages | Where-Object {
@@ -132,7 +134,20 @@ public class PackageFixture {
             'mingw-w64-ucrt-x86_64-binutils',
             'mingw-w64-ucrt-x86_64-headers'
         )
-    }).Count -eq 0) 'The prebuilt Yazi selection still includes source-build tools.'
+    }).Count -eq 0) 'The portable Windows runtime still includes compiler packages.'
+    $yaziHelperPackages = @(Get-PDMsys2Packages -WithYaziHelpers)
+    Assert (@($yaziHelperPackages | Where-Object { $_.Feature -eq 'yazi' }).Count -gt 0) `
+        'The opt-in Yazi helper package closure is missing.'
+    Assert (@($yaziHelperPackages | Where-Object {
+        $_.Name -in @(
+            'mingw-w64-ucrt-x86_64-rust',
+            'mingw-w64-ucrt-x86_64-gcc',
+            'mingw-w64-ucrt-x86_64-cmake',
+            'mingw-w64-ucrt-x86_64-pkgconf',
+            'mingw-w64-ucrt-x86_64-binutils',
+            'mingw-w64-ucrt-x86_64-headers'
+        )
+    }).Count -eq 0) 'The optional Yazi helper selection includes a compiler toolchain.'
     $devMsysPackages = @(Get-PDMsys2Packages -IncludeRustifiedGitDev)
     Assert (@($devMsysPackages | Where-Object { $_.Feature -eq 'rustifiedgit' }).Count -gt 0) `
         'RustifiedGit development lost its locked MSYS2 build prerequisites.'

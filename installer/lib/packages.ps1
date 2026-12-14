@@ -188,7 +188,7 @@ function Install-PDArchive {
 }
 
 function Get-PDMsys2Packages {
-    param([switch] $IncludeRustifiedGitDev)
+    param([switch] $IncludeRustifiedGitDev, [switch] $WithYaziHelpers)
     foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\packages\msys2.windows-x64.tsv'))) {
         if (-not $line -or $line.StartsWith('#')) { continue }
         $parts = $line.Split([char]9)
@@ -197,6 +197,7 @@ function Get-PDMsys2Packages {
         $signature = if ($parts.Count -eq 7) { $parts[6] } else { '' }
         if ($parts[0] -eq 'fzf') { continue }
         if ($parts[0] -eq 'rustifiedgit' -and -not $IncludeRustifiedGitDev) { continue }
+        if ($parts[0] -eq 'yazi' -and -not $WithYaziHelpers) { continue }
         if ($parts[0] -eq 'yazi' -and $parts[1] -in @(
             'mingw-w64-ucrt-x86_64-rust',
             'mingw-w64-ucrt-x86_64-gcc',
@@ -212,9 +213,10 @@ function Get-PDMsys2Packages {
 }
 
 function Install-PDLockedMsys2Packages {
-    param([switch] $IncludeRustifiedGitDev)
+    param([switch] $IncludeRustifiedGitDev, [switch] $WithYaziHelpers)
     if ($Msys2ReadOnly) { return }
-    $packages = @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$IncludeRustifiedGitDev | Sort-Object Name -Unique)
+    $packages = @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$IncludeRustifiedGitDev `
+        -WithYaziHelpers:$WithYaziHelpers | Sort-Object Name -Unique)
     if (-not $packages.Count) { return }
     $installed = & (Join-Path $msysRoot 'usr\bin\pacman.exe') -Qq
     if ($LASTEXITCODE) { throw 'Cannot read the private package database.' }

@@ -34,10 +34,8 @@ function Install-PortableWindowsTools {
         $executable = Find-InstalledTool -Name 'vscode' -Executable 'Code.exe'
         if ($executable) {
             Write-Host "[playground] Keeping installed VS Code at $executable."
-            $destination = Split-Path -Parent $executable
         } else {
-            $executable = Install-PDArchive -Id vscode -Name vscode -Executable Code.exe
-            $destination = Split-Path -Parent $executable
+            throw "VS Code was not found. Download the Windows x64 ZIP from https://code.visualstudio.com/Download, extract it under $(Join-Path $installRoot 'vscode\manual'), and rerun."
         }
         $data = Join-Path $configDirectory 'vscode'
         foreach ($directory in @($data, (Join-Path $data 'tmp'), (Join-Path $data 'user-data'), (Join-Path $data 'extensions'))) {
