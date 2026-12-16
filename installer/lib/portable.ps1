@@ -83,18 +83,14 @@ function Install-PDVSCode {
     }
     if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
         $settings = [IO.File]::ReadAllText($settingsPath)
-        $legacyPrefix = (Join-Path $legacyUserData 'User').TrimEnd('\', '/') + '\'
-        $portablePrefix = (Join-Path $userDataDirectory 'User').TrimEnd('\', '/') + '\'
+        $portableClangdPath = Join-Path $userDataDirectory 'User\globalStorage\llvm-vs-code-extensions.vscode-clangd\install\23.1.0\clangd_23.1.0\bin\clangd.exe'
         $match = [regex]::Match($settings, '"clangd\.path"\s*:\s*"(?<path>[^"]+)"')
         if ($match.Success) {
-            $storedPath = $match.Groups['path'].Value.Replace('\\', '\').Replace('/', '\')
-            if ($storedPath.StartsWith($legacyPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-                $portableClangdPath = ($portablePrefix + $storedPath.Substring($legacyPrefix.Length)).Replace('\', '\\')
-                $start = $match.Groups['path'].Index
-                $settings = $settings.Substring(0, $start) + $portableClangdPath +
-                    $settings.Substring($start + $match.Groups['path'].Length)
-                [IO.File]::WriteAllText($settingsPath, $settings, [Text.UTF8Encoding]::new($false))
-            }
+            $portableClangdPathJson = $portableClangdPath.Replace('\', '\\')
+            $start = $match.Groups['path'].Index
+            $settings = $settings.Substring(0, $start) + $portableClangdPathJson +
+                $settings.Substring($start + $match.Groups['path'].Length)
+            [IO.File]::WriteAllText($settingsPath, $settings, [Text.UTF8Encoding]::new($false))
         }
     }
     $cli = Join-Path $vsCodeDirectory 'bin\code.cmd'
