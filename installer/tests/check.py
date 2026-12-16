@@ -1331,6 +1331,37 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 ),
                 (ROOT / "scripts").as_posix(),
             )
+            clangd_folder = next(
+                (
+                    folder
+                    for folder in workspace["folders"]
+                    if folder["name"] == "clangd compile_commands"
+                ),
+                None,
+            )
+            self.assertIsNotNone(clangd_folder)
+            expected_clangd_directory = (
+                workspace_directory / "compile_commands" / "d" / "ZC_D_C0_Appl" / "clangd"
+            )
+            actual_clangd_directory = (
+                workspace_directory / "zc_d" / clangd_folder["path"]
+            )
+            self.assertEqual(
+                os.path.normcase(os.path.abspath(actual_clangd_directory)),
+                os.path.normcase(os.path.abspath(expected_clangd_directory)),
+            )
+            self.assertTrue(expected_clangd_directory.is_dir())
+            clangd_argument = next(
+                argument
+                for argument in workspace["settings"]["clangd.arguments"]
+                if argument.startswith("--compile-commands-dir=")
+            )
+            self.assertEqual(
+                os.path.normcase(
+                    os.path.normpath(clangd_argument.split("=", 1)[1])
+                ),
+                os.path.normcase(os.path.normpath(str(expected_clangd_directory))),
+            )
 
     def test_pt_dispatcher_supports_interactive_cancel_and_direct_dispatch(self):
         dispatcher = ROOT / "scripts/pt"

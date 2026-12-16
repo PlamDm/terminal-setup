@@ -405,11 +405,11 @@ foreach ($variantRootSelection in $selectedVariantRoots) {
     if ($variantRootSelection.AddRootNameSuffix) {
         $databaseRootDirectory = Join-Path $databaseRootDirectory $variantRootSelection.Directory.Name
     }
-    $relativeProjectRoot = [IO.Path]::GetFullPath($variantWorkspaceDirectory).TrimEnd('\') + '\'
-    $relativeProjectRootUri = [Uri]$relativeProjectRoot
+    $workspaceDirectoryForUri = [IO.Path]::GetFullPath($variantWorkspaceDirectory).TrimEnd('\') + '\'
+    $workspaceDirectoryUri = [Uri]$workspaceDirectoryForUri
     $projectRootUri = [Uri][IO.Path]::GetFullPath($projectRoot)
     $relativeProjectRoot = [Uri]::UnescapeDataString(
-        $relativeProjectRootUri.MakeRelativeUri($projectRootUri).ToString()
+        $workspaceDirectoryUri.MakeRelativeUri($projectRootUri).ToString()
     ).Replace('/', '\')
 
     foreach ($definition in $selectedDefinitions) {
@@ -445,6 +445,15 @@ foreach ($variantRootSelection in $selectedVariantRoots) {
         $databaseStore = Join-Path $databaseRootDirectory $project
         $compileCommands = Join-Path $databaseStore 'compile_commands_clangd.json'
         $clangdDirectory = Join-Path $databaseStore 'clangd'
+        [IO.Directory]::CreateDirectory($clangdDirectory) | Out-Null
+        $clangdDirectoryUri = [Uri][IO.Path]::GetFullPath($clangdDirectory)
+        $relativeClangdDirectory = [Uri]::UnescapeDataString(
+            $workspaceDirectoryUri.MakeRelativeUri($clangdDirectoryUri).ToString()
+        ).TrimEnd('/').Replace('/', '\')
+        $folders.Add([ordered]@{
+            name = 'clangd compile_commands'
+            path = $relativeClangdDirectory
+        })
         $seriesRoot = [IO.Path]::GetFullPath($projectRoot)
         $zcTaskOptions = [ordered]@{
             cwd = $seriesRoot
