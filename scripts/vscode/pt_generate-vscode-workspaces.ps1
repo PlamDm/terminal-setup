@@ -106,12 +106,13 @@ function Get-VariantRootCandidates {
         [Parameter(Mandatory)][string] $Series
     )
 
-    $rootPattern = "*zc_$Series*"
+    $rootPattern = "*zc_$Series"
+    $versionedRootPattern = "*zc_${Series}_*"
     $projectPattern = "ZC_$($Series.ToUpperInvariant())_C0_*"
     @(
         Get-ChildItem -LiteralPath $RootDirectory -Directory |
             Where-Object {
-                if ($_.Name -like $rootPattern) {
+                if ($_.Name -like $rootPattern -or $_.Name -like $versionedRootPattern) {
                     return $true
                 }
                 $matchingProject = Get-ChildItem -LiteralPath $_.FullName -Directory |
@@ -157,7 +158,7 @@ function Get-MissingVariantRoots {
     foreach ($seriesName in $Series) {
         $variantCandidates = @(Get-VariantRootCandidates -RootDirectory $RootDirectory -Series $seriesName)
         if ($variantCandidates.Count -eq 0) {
-            "No project root for variant '$seriesName' under '$RootDirectory' (root name '*zc_$seriesName*' or child project 'ZC_$($seriesName.ToUpperInvariant())_C0_*')"
+            "No project root for variant '$seriesName' under '$RootDirectory' (root name 'zc_$seriesName' or 'zc_${seriesName}_*', or child project 'ZC_$($seriesName.ToUpperInvariant())_C0_*')"
         }
     }
 }
@@ -188,7 +189,7 @@ if ([string]::IsNullOrWhiteSpace($ProjectRootDirectory) -and
 $defaultProjectRootDirectory = Split-Path -Parent $WorkspaceDirectory
 $selectedVariantPatterns = @(
     foreach ($series in $selectedVariants) {
-        "root names '*zc_$series*' or roots containing 'ZC_$($series.ToUpperInvariant())_C0_*' projects"
+        "root names 'zc_$series' or 'zc_${series}_*', or roots containing 'ZC_$($series.ToUpperInvariant())_C0_*' projects"
     }
 )
 if ([string]::IsNullOrWhiteSpace($ProjectRootDirectory)) {
@@ -239,6 +240,11 @@ foreach ($series in $selectedVariants) {
             Series = $series
             Directory = $candidate
             AddRootNameSuffix = $addRootNameSuffix
+            IsUnifiedRoot = [string]::Equals(
+                $candidate.Name,
+                'ZC_Unified',
+                [StringComparison]::OrdinalIgnoreCase
+            )
         })
     }
 }
@@ -438,6 +444,9 @@ foreach ($variantRootSelection in $selectedVariantRoots) {
             if (-not $seenFolders.Add($relativeFolder)) { continue }
             $folderPath = Join-Path $projectRoot $relativeFolder
             if (-not (Test-Path -LiteralPath $folderPath -PathType Container)) {
+                if ($variantRootSelection.IsUnifiedRoot -and ($commonFolders -contains $relativeFolder)) {
+                    continue
+                }
                 throw "Workspace dependency is missing: $folderPath"
             }
             $folderName = if ($relativeFolder -eq $project) {

@@ -1363,6 +1363,84 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 os.path.normcase(os.path.normpath(str(expected_clangd_directory))),
             )
 
+    def test_workspace_generator_supports_unified_roots_across_variants(self):
+        if os.name != "nt":
+            self.skipTest("The workspace generator requires Windows paths.")
+        powershell = shutil.which("pwsh")
+        if not powershell:
+            self.skipTest("PowerShell 7 is required for the workspace generator test.")
+
+        with tempfile.TemporaryDirectory(prefix="pd-workspace-unified-") as directory:
+            base = Path(directory)
+            workspace_directory = base / "workspaces"
+            project_root = base / "project"
+            unified_root = project_root / "ZC_Unified"
+            scripts_directory = base / "scripts"
+            generator_path = ROOT.parent / "scripts/vscode/pt_generate-vscode-workspaces.ps1"
+            parser_path = scripts_directory / "compdb/pt_ghs_compdb.py"
+            parser_path.parent.mkdir(parents=True)
+            parser_path.write_text("# fixture parser\n", encoding="utf-8")
+            (project_root / "ZC_Releases").mkdir(parents=True)
+
+            for folder in ("Shared", "Build", "Scripts"):
+                (unified_root / folder).mkdir(parents=True, exist_ok=True)
+            for series in ("P", "R", "F", "D"):
+                for folder in (
+                    f"ZC_{series}_C0_Appl",
+                    f"ZC_{series}_C0_Hsm",
+                    "SIP_Appl",
+                ):
+                    (unified_root / folder).mkdir(parents=True, exist_ok=True)
+
+            def powershell_literal(value):
+                return "'" + str(value).replace("'", "''") + "'"
+
+            runner = base / "generate-unified-workspaces.ps1"
+            runner.write_text(
+                "$ErrorActionPreference = 'Stop'\n"
+                "function global:Read-Host { param([string] $Prompt) "
+                'throw "Unexpected prompt: $Prompt" }\n'
+                f"& {powershell_literal(generator_path)} "
+                f"-WorkspaceDirectory {powershell_literal(workspace_directory)} "
+                f"-ProjectRootDirectory {powershell_literal(project_root)} "
+                f"-PersonalToolsScriptsDirectory {powershell_literal(scripts_directory)} "
+                f"-ParserPath {powershell_literal(parser_path)} "
+                "-Variants @('p', 'r', 'f', 'd') -WorkspaceNames @('appl')\n",
+                encoding="utf-8",
+            )
+            environment = dict(os.environ)
+            for name in (
+                "PT_WORKSPACE_DIRECTORY",
+                "PT_PROJECT_ROOT_DIRECTORY",
+                "PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY",
+                "PT_PARSER_PATH",
+            ):
+                environment.pop(name, None)
+
+            subprocess.run(
+                [powershell, "-NoLogo", "-NoProfile", "-File", str(runner)],
+                env=environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+
+            for series in ("p", "r", "f", "d"):
+                workspace_path = (
+                    workspace_directory
+                    / f"zc_{series}"
+                    / f"{series}_appl_ZC_Unified.code-workspace"
+                )
+                workspace = json.loads(workspace_path.read_text(encoding="utf-8"))
+                folder_names = {folder["name"] for folder in workspace["folders"]}
+                self.assertIn(f"ZC_{series.upper()}_C0_Appl", folder_names)
+                self.assertIn("Shared", folder_names)
+                self.assertIn("Build", folder_names)
+                self.assertIn("Scripts", folder_names)
+                self.assertNotIn("Dependencies", folder_names)
+                self.assertNotIn("Testing", folder_names)
+
     def test_pt_dispatcher_supports_interactive_cancel_and_direct_dispatch(self):
         dispatcher = ROOT / "scripts/pt"
         cancelled = subprocess.run(
