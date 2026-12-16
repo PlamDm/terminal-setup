@@ -44,8 +44,10 @@ available through `-Tools` or `-Interactive`. VS Code is installed under
 portable `data` directory contains user settings and extensions, with default
 extensions `spmeesseman.vscode-taskexplorer` and
 `llvm-vs-code-extensions.vscode-clangd`. VS Code is not added to PATH or
-environment variables. The Unix installers still select the full supported
-set when `--tools` is omitted.
+environment variables. Selecting only `-Tools vscode` skips MSYS2 and shell
+setup; the Windows default still installs MSYS2 for its other selected tools.
+The Unix installers still select the full supported set when `--tools` is
+omitted.
 Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
 `rustifiedgit`, `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and
 `pwsh`. Selecting Copilot on Windows also selects its private PowerShell 7

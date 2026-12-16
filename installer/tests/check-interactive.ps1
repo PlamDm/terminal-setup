@@ -52,8 +52,19 @@ $missingDefaultTools = @($expectedDefaultTools | Where-Object { -not $defaultPla
 Assert ($defaultPlan.Contains('Selected tools and dependencies:') -and
     $missingDefaultTools.Count -eq 0) `
     'The Windows default does not select the portable tools and their Git dependency.'
+Assert ($defaultPlan.Contains('Use private MSYS2')) `
+    'The Windows default does not explain that it uses private MSYS2.'
 Assert ($defaultPlan.Contains('Skip the large optional MSYS2 Yazi preview/search helper packages.')) `
     'The Windows default does not explain that optional Yazi helpers are skipped.'
+$vscodePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -Tools vscode 2>&1
+Assert ($LASTEXITCODE -eq 0) 'The VS Code-only dry run failed.'
+$vscodePlan = $vscodePreview -join "`n"
+Assert ($vscodePlan.Contains('Selected tools and dependencies: vscode') -and
+    $vscodePlan.Contains('Skip MSYS2') -and
+    $vscodePlan.Contains('PATH, profiles, environment variables, and shell launchers unchanged') -and
+    -not $vscodePlan.Contains('Use private MSYS2')) `
+    'The VS Code-only install did not skip MSYS2 and shell activation.'
 $devPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -RustifiedGitDev 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit development dry run failed.'
@@ -118,7 +129,7 @@ Assert ($invalidRootExitCode -ne 0) 'The installer accepted a playground path co
 
 $ast = [Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $repository 'install.ps1'), [ref]$null, [ref]$null)
-foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools')) {
+foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools', 'Test-PDVSCodeOnlySelection')) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
@@ -144,6 +155,12 @@ Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -notcontains
 $selectedTools = @('vscode')
 Assert (Test-PDSelected 'vscode') 'The selected VS Code feature was not enabled.'
 Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selection or a dependent feature.'
+Assert (Test-PDVSCodeOnlySelection -SelectedTools @('vscode')) `
+    'The VS Code-only selection was not recognized.'
+Assert (-not (Test-PDVSCodeOnlySelection -SelectedTools @('vscode', 'yazi'))) `
+    'A selection with Yazi incorrectly skipped MSYS2.'
+Assert (-not (Test-PDVSCodeOnlySelection -SelectedTools @('vscode') -Profile 'dt-shell')) `
+    'The d_t profile incorrectly skipped its read-only MSYS2 integration.'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('terminal-interactive-' + [Guid]::NewGuid().ToString('N'))
 $externalMsys = Join-Path ([IO.Path]::GetTempPath()) ('terminal-external-msys-' + [Guid]::NewGuid().ToString('N'))
