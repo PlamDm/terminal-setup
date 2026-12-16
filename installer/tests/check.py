@@ -1129,6 +1129,204 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             self.assertTrue(command_id.startswith("pt_"), command_id)
             self.assertTrue((scripts / target).is_file(), target)
 
+    def test_ghs_compdb_parser_converts_and_writes_clangd_database(self):
+        parser_script = ROOT / "scripts/pt_ghs_compdb.py"
+        with tempfile.TemporaryDirectory(prefix="pd-ghs-compdb-") as directory:
+            base = Path(directory)
+            source_database = base / "compile_commands.json"
+            output_database = base / "compile_commands_clangd.json"
+            clangd_directory = base / "clangd"
+            entry = {
+                "directory": "/work",
+                "file": "src/main.c",
+                "arguments": [
+                    "Build/Common/gh_wrapper/gh_wrapper.exe",
+                    "-MD",
+                    "-MF",
+                    "out.d",
+                    "-c",
+                    "-cpu=rh850g4mh",
+                    "-pragma_asm_inline",
+                    "-registermode=32",
+                    "--prototype_errors",
+                    "-passsource",
+                    "-gsize",
+                    "-g",
+                    "-inline_prologue",
+                    "-reserve_r2",
+                    "-additional_sda_reg=0",
+                    "-rh850_abi=ghs2014",
+                    "-no_callt",
+                    "--no_commons",
+                    "-ignore_callt_state_in_interrupts",
+                    "-delete",
+                    "-prepare_dispose",
+                    "-shorten_moves",
+                    "-shorten_loads",
+                    "-large_sda",
+                    "-sda=0",
+                    "-dual_debug",
+                    "--short_enum",
+                    "-Ogeneral",
+                    "-c99",
+                    "-Wa,-preprocess_assembly_files",
+                    "-preprocess_assembly_files",
+                    "-Wall",
+                    "-DTEST=1",
+                    "-Iinclude",
+                    "-c",
+                    "src/main.c",
+                    "-o",
+                    "out.o",
+                ],
+            }
+            source_database.write_text(json.dumps([entry]), encoding="utf-8")
+            python_environment = dict(os.environ)
+            python_environment.pop("PYTHONHOME", None)
+            python_environment.pop("PYTHONPATH", None)
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(parser_script),
+                    str(source_database),
+                    "--compiler",
+                    "clang",
+                    "--output",
+                    str(output_database),
+                    "--clangd-directory",
+                    str(clangd_directory),
+                ],
+                env=python_environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+
+            converted = json.loads(output_database.read_text(encoding="utf-8"))
+            self.assertEqual(
+                converted[0]["arguments"],
+                [
+                    "clang",
+                    "-MD",
+                    "-MF",
+                    "out.d",
+                    "-c",
+                    "-g",
+                    "-fshort-enums",
+                    "-std=c99",
+                    "-Wall",
+                    "-DTEST=1",
+                    "-Iinclude",
+                    "-c",
+                    "src/main.c",
+                    "-o",
+                    "out.o",
+                ],
+            )
+            self.assertEqual(converted[0]["directory"], entry["directory"])
+            self.assertEqual(converted[0]["file"], entry["file"])
+            self.assertEqual(
+                (clangd_directory / "compile_commands.json").read_bytes(),
+                output_database.read_bytes(),
+            )
+
+    def test_pt_clangd_command_does_not_require_parser_environment(self):
+        dispatcher = ROOT / "scripts/pt"
+        with tempfile.TemporaryDirectory(prefix="pd-pt-clangd-") as directory:
+            fake_bin = Path(directory) / "bin"
+            executable(
+                fake_bin / "powershell.exe",
+                '#!/usr/bin/env bash\nprintf "<%s>\\n" "$@"\n',
+            )
+            environment = dict(os.environ)
+            environment["PATH"] = str(fake_bin) + os.pathsep + environment.get("PATH", "")
+            environment.update(
+                {
+                    "PT_SERIES": "d",
+                    "PT_PROJECT_SUFFIX": "Appl",
+                    "PT_PROJECT_ROOT_DIRECTORY": "C:/MTC",
+                    "PT_VARIANT_ROOT_DIRECTORY": "C:/MTC/zc_d",
+                    "PT_WORKSPACE_DIRECTORY": "C:/MTC/vs_code_workspaces",
+                }
+            )
+            environment.pop("PT_PARSER_PATH", None)
+
+            result = subprocess.run(
+                launcher_command(dispatcher, "clangd-cc"),
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=True,
+            )
+
+            self.assertIn("<-ParserPath>\n<>\n", result.stdout)
+            self.assertNotIn("requires PT_PARSER_PATH", result.stderr)
+
+    def test_workspace_generator_falls_back_to_bundled_parser(self):
+        if os.name != "nt":
+            self.skipTest("The workspace generator requires Windows paths.")
+        powershell = shutil.which("pwsh")
+        if not powershell:
+            self.skipTest("PowerShell 7 is required for the workspace generator test.")
+
+        with tempfile.TemporaryDirectory(prefix="pd-workspace-parser-") as directory:
+            base = Path(directory)
+            workspace_directory = base / "workspaces"
+            project_root = base / "project"
+            variant_root = project_root / "zc_d"
+            for folder in (
+                "ZC_D_C0_Appl",
+                "SIP_Appl",
+                "ZC_D_C0_Hsm",
+                "Shared",
+                "Dependencies",
+                "Build",
+                "Scripts",
+                "Testing",
+            ):
+                (variant_root / folder).mkdir(parents=True, exist_ok=True)
+
+            environment = dict(os.environ)
+            environment["PT_PARSER_PATH"] = str(base / "missing-parser.py")
+            subprocess.run(
+                [
+                    powershell,
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-File",
+                    str(ROOT / "scripts/pt_generate-vscode-workspaces.ps1"),
+                    "-WorkspaceDirectory",
+                    str(workspace_directory),
+                    "-ProjectRootDirectory",
+                    str(project_root),
+                    "-PersonalToolsScriptsDirectory",
+                    str(ROOT / "scripts"),
+                    "-Variants",
+                    "d",
+                    "-WorkspaceNames",
+                    "appl",
+                ],
+                env=environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+
+            workspace = json.loads(
+                (workspace_directory / "zc_d/d_appl.code-workspace").read_text(
+                    encoding="utf-8"
+                )
+            )
+            task = next(item for item in workspace["tasks"]["tasks"] if item["label"] == "pt")
+            self.assertEqual(
+                task["options"]["env"]["PT_PARSER_PATH"].replace("\\", "/"),
+                (ROOT / "scripts/pt_ghs_compdb.py").as_posix(),
+            )
+
     def test_pt_dispatcher_supports_interactive_cancel_and_direct_dispatch(self):
         dispatcher = ROOT / "scripts/pt"
         cancelled = subprocess.run(
@@ -1200,6 +1398,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 "reset/pt_reset.sh",
                 "pt",
                 "pt.commands.tsv",
+                "pt_ghs_compdb.py",
                 "pt_generate-vscode-workspaces.ps1",
                 "pt_refresh-clangd-databases.ps1",
             ):

@@ -152,7 +152,7 @@ run_ghs_cc() {
 run_clangd_cc() {
   local missing
   for missing in PT_SERIES PT_PROJECT_SUFFIX PT_PROJECT_ROOT_DIRECTORY \
-    PT_VARIANT_ROOT_DIRECTORY PT_WORKSPACE_DIRECTORY PT_PARSER_PATH; do
+    PT_VARIANT_ROOT_DIRECTORY PT_WORKSPACE_DIRECTORY; do
     if [ -z "${!missing:-}" ]; then
       printf 'pt: clangd-cc requires %s from a ZC VS Code workspace task.\n' "$missing" >&2
       return 2
@@ -165,7 +165,7 @@ run_clangd_cc() {
     -WorkspaceDirectory "$PT_WORKSPACE_DIRECTORY" \
     -ProjectRootDirectory "$PT_PROJECT_ROOT_DIRECTORY" \
     -VariantRootDirectory "$PT_VARIANT_ROOT_DIRECTORY" \
-    -ParserPath "$PT_PARSER_PATH"
+    -ParserPath "${PT_PARSER_PATH:-}"
 }
 
 run_builtin() {

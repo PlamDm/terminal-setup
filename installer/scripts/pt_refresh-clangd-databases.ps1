@@ -68,16 +68,22 @@ if ([string]::IsNullOrWhiteSpace($ProjectRootDirectory)) {
     }
 }
 $ProjectRootDirectory = [IO.Path]::GetFullPath($ProjectRootDirectory)
+$bundledParserPath = Join-Path $PSScriptRoot 'pt_ghs_compdb.py'
 if ([string]::IsNullOrWhiteSpace($ParserPath)) {
     if (-not [string]::IsNullOrWhiteSpace($env:PT_PARSER_PATH)) {
         $ParserPath = $env:PT_PARSER_PATH
     } else {
-        $ParserPath = Join-Path $ProjectRootDirectory 'playground\apps\ghs-compdb\ghs_compdb.py'
+        $ParserPath = $bundledParserPath
     }
 }
 $ParserPath = [IO.Path]::GetFullPath($ParserPath)
 if (-not (Test-Path -LiteralPath $ParserPath -PathType Leaf)) {
-    throw "The GHS compile database parser is missing: $ParserPath"
+    if (Test-Path -LiteralPath $bundledParserPath -PathType Leaf) {
+        Write-Warning "Configured GHS compile database parser is missing; using bundled parser: $bundledParserPath"
+        $ParserPath = [IO.Path]::GetFullPath($bundledParserPath)
+    } else {
+        throw "The GHS compile database parser is missing: $ParserPath"
+    }
 }
 
 function Get-VariantRootCandidates {

@@ -323,6 +323,8 @@ test modules keep the `test_pt_` naming convention. After activation, run `pt`
 to choose a script interactively, `pt --list` to see the available commands, or
 `pt pt_init_common` to use the shared ZC manifest remote. The generated ZC VS
 Code workspaces expose the same dispatcher as a `pt` task running in d_t Bash.
+The clangd refresh helper also includes `pt_ghs_compdb.py`, so GHS compile
+database conversion no longer depends on a separate parser checkout.
 
 `pt_init` preserves its configured per-variant manifest selection.
 `pt_init_common` uses

@@ -250,14 +250,23 @@ if ([string]::IsNullOrWhiteSpace($PersonalToolsScriptsDirectory)) {
     }
 }
 $PersonalToolsScriptsDirectory = [IO.Path]::GetFullPath($PersonalToolsScriptsDirectory)
+$bundledParserPath = Join-Path $PersonalToolsScriptsDirectory 'pt_ghs_compdb.py'
 if ([string]::IsNullOrWhiteSpace($ParserPath)) {
     if (-not [string]::IsNullOrWhiteSpace($env:PT_PARSER_PATH)) {
         $ParserPath = $env:PT_PARSER_PATH
     } else {
-        $ParserPath = Join-Path $ProjectRootDirectory 'playground\apps\ghs-compdb\ghs_compdb.py'
+        $ParserPath = $bundledParserPath
     }
 }
 $ParserPath = [IO.Path]::GetFullPath($ParserPath)
+if (-not (Test-Path -LiteralPath $ParserPath -PathType Leaf)) {
+    if (Test-Path -LiteralPath $bundledParserPath -PathType Leaf) {
+        Write-Warning "Configured GHS compile database parser is missing; using bundled parser: $bundledParserPath"
+        $ParserPath = [IO.Path]::GetFullPath($bundledParserPath)
+    } else {
+        throw "The GHS compile database parser is missing: $ParserPath"
+    }
+}
 $initScriptPath = Join-Path (Join-Path $PersonalToolsScriptsDirectory 'init') 'pt_init.cmd'
 $resetScriptPath = Join-Path (Join-Path $PersonalToolsScriptsDirectory 'reset') 'pt_reset.sh'
 $hasRepoInit = Test-Path -LiteralPath $initScriptPath -PathType Leaf
