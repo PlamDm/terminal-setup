@@ -106,10 +106,19 @@ function Get-VariantRootCandidates {
         [Parameter(Mandatory)][string] $Series
     )
 
-    $pattern = "*zc_$Series*"
+    $rootPattern = "*zc_$Series*"
+    $projectPattern = "ZC_$($Series.ToUpperInvariant())_C0_*"
     @(
         Get-ChildItem -LiteralPath $RootDirectory -Directory |
-            Where-Object { $_.Name -like $pattern }
+            Where-Object {
+                if ($_.Name -like $rootPattern) {
+                    return $true
+                }
+                $matchingProject = Get-ChildItem -LiteralPath $_.FullName -Directory |
+                    Where-Object { $_.Name -like $projectPattern } |
+                    Select-Object -First 1
+                $null -ne $matchingProject
+            }
     )
 }
 
@@ -148,7 +157,7 @@ function Get-MissingVariantRoots {
     foreach ($seriesName in $Series) {
         $variantCandidates = @(Get-VariantRootCandidates -RootDirectory $RootDirectory -Series $seriesName)
         if ($variantCandidates.Count -eq 0) {
-            "No directory matching '*zc_$seriesName*' under '$RootDirectory'"
+            "No project root for variant '$seriesName' under '$RootDirectory' (root name '*zc_$seriesName*' or child project 'ZC_$($seriesName.ToUpperInvariant())_C0_*')"
         }
     }
 }
@@ -177,9 +186,13 @@ if ([string]::IsNullOrWhiteSpace($ProjectRootDirectory) -and
     $ProjectRootDirectory = $env:PT_PROJECT_ROOT_DIRECTORY
 }
 $defaultProjectRootDirectory = Split-Path -Parent $WorkspaceDirectory
-$selectedVariantPatterns = @($selectedVariants | ForEach-Object { "*zc_$_*" })
+$selectedVariantPatterns = @(
+    foreach ($series in $selectedVariants) {
+        "root names '*zc_$series*' or roots containing 'ZC_$($series.ToUpperInvariant())_C0_*' projects"
+    }
+)
 if ([string]::IsNullOrWhiteSpace($ProjectRootDirectory)) {
-    $rootPrompt = "Parent directory containing folders matching $($selectedVariantPatterns -join ', ') [$defaultProjectRootDirectory]"
+    $rootPrompt = "Parent directory containing $($selectedVariantPatterns -join ', ') [$defaultProjectRootDirectory]"
     while ($true) {
         $enteredRoot = Read-Host $rootPrompt
         $candidateRoot = if ([string]::IsNullOrWhiteSpace($enteredRoot)) {
