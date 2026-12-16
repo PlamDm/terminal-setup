@@ -799,6 +799,24 @@ function Write-PDNativeBashActivation {
     Copy-Item -LiteralPath $TemplatePath -Destination $destination -Force
 }
 
+function Write-PDNativePowerShellActivation {
+    param([Parameter(Mandatory)][string] $TemplatePath)
+    if (-not (Test-PDSelected 'yazi')) { return }
+    if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
+        throw "The native PowerShell activation template is missing: $TemplatePath"
+    }
+    $destination = Join-Path $PlaygroundRoot 'activate-native.ps1'
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+        $existing = [IO.File]::ReadAllText($destination)
+        if (-not $existing.Contains('# Managed by terminal-setup native-only activation.')) {
+            throw "Refusing to overwrite an unmanaged native activation script: $destination"
+        }
+    } elseif (Test-Path -LiteralPath $destination) {
+        throw "Cannot create a native PowerShell activation script; a directory exists at $destination."
+    }
+    Copy-Item -LiteralPath $TemplatePath -Destination $destination -Force
+}
+
 function Write-WindowsLaunchers {
     param([switch] $NoMsys2)
     $manifest = Join-Path $PlaygroundRoot 'state\windows-commands.tsv'
@@ -1523,6 +1541,7 @@ try {
                 Update-PDYaziMenu
             }
             Write-PDNativeBashActivation -TemplatePath (Join-Path $PSScriptRoot 'lib\native-activate.sh')
+            Write-PDNativePowerShellActivation -TemplatePath (Join-Path $PSScriptRoot 'lib\native-activate.ps1')
         }
     } else {
         $env:MSYSTEM = if (Test-Path -LiteralPath (Join-Path $msysRoot 'ucrt64\bin')) {
@@ -1616,6 +1635,10 @@ if ($vscodeOnlyInstall) {
         Write-Host '[playground] Ready. No private MSYS2 or profile changes were made; Windows PATH was registered by request.'
     }
     Write-Host ('[playground] Source this from your external Bash terminal: . "' + $activationPath + '"')
+    if (Test-PDSelected 'yazi') {
+        $powerShellActivationPath = Join-Path $PlaygroundRoot 'activate-native.ps1'
+        Write-Host ('[playground] Source this from PowerShell to enable Yazi directory tracking: . "' + $powerShellActivationPath + '"')
+    }
 } elseif ($Profile -ieq 'dt-shell') {
     $activationPath = $PlaygroundRoot.Replace('\', '/') + '/activate-dt.sh'
     Write-Host ('[playground] Source this from d_t Bash (or add it to d_t .bashrc): . "' + $activationPath + '"')

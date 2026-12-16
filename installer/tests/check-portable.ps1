@@ -38,6 +38,7 @@ try {
     foreach ($name in @('Invoke-Checked', 'Get-GitHubRelease', 'Save-Asset', 'Find-InstalledTool',
         'Get-PDCommandGroup', 'Get-PDManagedPathEntries', 'Install-ZipTool',
         'Write-WindowsLaunchers', 'Write-PDNativeWindowsCommandManifest', 'Write-PDNativeBashActivation',
+        'Write-PDNativePowerShellActivation',
         'Copy-PDWindowsNativeConfiguration', 'Copy-PDWindowsMissingTree', 'Copy-PDWindowsRuntimeHelpers',
         'Write-YaziIntegrationLaunchers', 'Configure-Btop', 'Install-Msys2', 'Test-Msys2Installation',
         'Test-PDSelected')) {
@@ -395,6 +396,40 @@ try {
                 -not [IO.File]::ReadAllText($nativeActivation).Contains(
                     '# Managed by terminal-setup native-only activation.')) {
                 throw 'Native-only setup did not create its sourceable Bash activation.'
+            }
+            $nativePowerShellActivation = Join-Path $PlaygroundRoot 'activate-native.ps1'
+            Write-PDNativePowerShellActivation -TemplatePath (Join-Path $repository 'lib\native-activate.ps1')
+            if (-not (Test-Path -LiteralPath $nativePowerShellActivation -PathType Leaf) -or
+                -not [IO.File]::ReadAllText($nativePowerShellActivation).Contains('function global:yazi')) {
+                throw 'Native-only setup did not create its sourceable PowerShell Yazi integration.'
+            }
+            $yaziLauncher = Join-Path $binDirectory 'yazi\yazi.cmd'
+            $selectedDirectory = Join-Path $PlaygroundRoot 'state\selected-yazi-directory'
+            [IO.Directory]::CreateDirectory($selectedDirectory) | Out-Null
+            [IO.File]::WriteAllText(
+                $yaziLauncher,
+                "@echo off`r`nif defined PD_TEST_YAZI_OUTPUT >""%PD_YAZI_CWD_FILE%"" echo %PD_TEST_YAZI_OUTPUT%`r`nexit /b 0`r`n"
+            )
+            $previousRoot = $env:PD_PLAYGROUND_ROOT
+            $previousOutput = $env:PD_TEST_YAZI_OUTPUT
+            $previousYaziCwdFile = $env:PD_YAZI_CWD_FILE
+            $originalLocation = Get-Location
+            try {
+                $env:PD_TEST_YAZI_OUTPUT = $selectedDirectory
+                . $nativePowerShellActivation
+                Set-Location -LiteralPath $PlaygroundRoot
+                yazi
+                if ((Get-Location).Path -cne $selectedDirectory) {
+                    throw 'Native PowerShell Yazi activation did not change to Yazi final directory.'
+                }
+                if ($env:PD_YAZI_CWD_FILE -cne $previousYaziCwdFile) {
+                    throw 'Native PowerShell Yazi activation did not restore PD_YAZI_CWD_FILE.'
+                }
+            } finally {
+                Set-Location -LiteralPath $originalLocation.Path
+                $env:PD_PLAYGROUND_ROOT = $previousRoot
+                $env:PD_TEST_YAZI_OUTPUT = $previousOutput
+                $env:PD_YAZI_CWD_FILE = $previousYaziCwdFile
             }
             foreach ($launcher in @(
                 'fzf\fzf.cmd', 'btop\btop.cmd', 'yazi\yazi.cmd',
