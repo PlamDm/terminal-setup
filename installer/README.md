@@ -44,8 +44,11 @@ available through `-Tools` or `-Interactive`. VS Code is installed under
 portable `data` directory contains user settings and extensions, with default
 extensions `spmeesseman.vscode-taskexplorer` and
 `llvm-vs-code-extensions.vscode-clangd`. VS Code is not added to PATH or
-environment variables. Selecting only `-Tools vscode` skips MSYS2 and shell
-setup; the Windows default still installs MSYS2 for its other selected tools.
+environment variables. Native-only selections such as VS Code, fzf, btop,
+Notepad++, PowerShell, Copilot, and Codex skip MSYS2. Interactive mode offers
+a Skip option that omits Bash, Git, tmux, Yazi, RustifiedGit, and WezTerm while
+installing remaining native tools. The Windows default still uses MSYS2 for
+its selected Yazi/RustifiedGit dependencies.
 The Unix installers still select the full supported set when `--tools` is
 omitted.
 Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
@@ -151,8 +154,9 @@ bash installer/install.sh --interactive
 ```
 
 Use arrows and Enter to choose a folder, then Space to toggle tools and Enter
-to continue. The MSYS2 choice follows tool selection; choosing only VS Code
-skips MSYS2 automatically. Status distinguishes managed tools from commands
+to continue. The MSYS2 choice follows tool selection; Skip is the first choice
+and can also be selected with `S`. It omits MSYS2-dependent tools and continues
+with native selections. Status distinguishes managed tools from commands
 available elsewhere. Selecting a tool installs its managed copy; an unrelated
 command on PATH is not a clean-bootstrap dependency.
 Bash is optional in the tool menu; leave it unchecked when you do not need an

@@ -153,6 +153,10 @@ $msysMenuFunction = $msysMenuAst.Find({ param($node)
 }, $true)
 Assert ($msysMenuFunction.Extent.Text.Contains("Id = 'skip'")) `
     'The MSYS2 menu does not include a Skip choice.'
+Assert ($msysMenuFunction.Extent.Text.Contains("S { if (`$AllowSkip) { return 'skip' } }")) `
+    'The MSYS2 menu does not expose the S-key Skip shortcut.'
+Assert ($msysMenuFunction.Extent.Text.Contains("S { if (`$AllowSkip) { return 'skip' } }")) `
+    'The MSYS2 menu does not provide the S-key Skip shortcut.'
 foreach ($name in @(
     'Test-PDSelected', 'Resolve-PDSelectedTools', 'Test-PDVSCodeOnlySelection',
     'Test-PDNeedsMsys2', 'Remove-PDMSYS2DependentTools'

@@ -286,7 +286,7 @@ function Show-PDMSYS2ChoiceMenu {
         [Console]::CursorVisible = $false
         while ($true) {
             [Console]::Clear()
-            [Console]::WriteLine('Choose how to provide MSYS2 (Skip is first; arrows move; Enter selects; Esc cancels)')
+            [Console]::WriteLine('Choose how to provide MSYS2 (press S to skip; arrows move; Enter selects; Esc cancels)')
             [Console]::WriteLine('Reused MSYS2 defaults to read-only; existing packages are never upgraded automatically.')
             [Console]::WriteLine()
             for ($choiceIndex = 0; $choiceIndex -lt $choices.Count; $choiceIndex++) {
@@ -295,6 +295,7 @@ function Show-PDMSYS2ChoiceMenu {
             }
             $key = [Console]::ReadKey($true)
             switch ($key.Key) {
+                S { if ($AllowSkip) { return 'skip' } }
                 UpArrow { $index--; if ($index -lt 0) { $index = $choices.Count - 1 } }
                 DownArrow { $index++; if ($index -ge $choices.Count) { $index = 0 } }
                 Enter { return $choices[$index].Id }
