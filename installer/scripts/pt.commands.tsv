@@ -2,8 +2,8 @@
 pt_init	Initialize with the configured variant manifest	bash	init/pt_init.sh
 pt_init_common	Initialize with the shared ZC manifests repository	bash	init/pt_init_common.sh
 pt_reset	Reset the repo client while preserving ignored files	bash	reset/pt_reset.sh
-pt_generate-vscode-workspaces	Generate VS Code workspace files	powershell	pt_generate-vscode-workspaces.ps1
-pt_refresh-clangd-databases	Refresh clangd compile databases	powershell	pt_refresh-clangd-databases.ps1
+pt_generate-vscode-workspaces	Generate VS Code workspace files	powershell	vscode/pt_generate-vscode-workspaces.ps1
+pt_refresh-clangd-databases	Refresh clangd compile databases	powershell	compdb/pt_refresh-clangd-databases.ps1
 pt_gitlab_create_multi_mr	Create multiple GitLab merge requests	python	gitlab-tools/pt_gitlab_create_multi_mr.py
 pt_gitlab_download_pipeline	Download a GitLab pipeline artifact	python	gitlab-tools/pt_gitlab_download_pipeline.py
 pt_gitlab_export_bazel_bin	Export Bazel build artifacts	python	gitlab-tools/pt_gitlab_export_bazel_bin.py

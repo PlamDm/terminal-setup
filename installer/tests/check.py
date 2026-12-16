@@ -1130,7 +1130,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             self.assertTrue((scripts / target).is_file(), target)
 
     def test_ghs_compdb_parser_converts_and_writes_clangd_database(self):
-        parser_script = ROOT / "scripts/pt_ghs_compdb.py"
+        parser_script = ROOT / "scripts/compdb/pt_ghs_compdb.py"
         with tempfile.TemporaryDirectory(prefix="pd-ghs-compdb-") as directory:
             base = Path(directory)
             source_database = base / "compile_commands.json"
@@ -1291,19 +1291,18 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
 
             environment = dict(os.environ)
             environment["PT_PARSER_PATH"] = str(base / "missing-parser.py")
+            environment.pop("PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY", None)
             subprocess.run(
                 [
                     powershell,
                     "-NoLogo",
                     "-NoProfile",
                     "-File",
-                    str(ROOT / "scripts/pt_generate-vscode-workspaces.ps1"),
+                    str(ROOT / "scripts/vscode/pt_generate-vscode-workspaces.ps1"),
                     "-WorkspaceDirectory",
                     str(workspace_directory),
                     "-ProjectRootDirectory",
                     str(project_root),
-                    "-PersonalToolsScriptsDirectory",
-                    str(ROOT / "scripts"),
                     "-Variants",
                     "d",
                     "-WorkspaceNames",
@@ -1324,7 +1323,13 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             task = next(item for item in workspace["tasks"]["tasks"] if item["label"] == "pt")
             self.assertEqual(
                 task["options"]["env"]["PT_PARSER_PATH"].replace("\\", "/"),
-                (ROOT / "scripts/pt_ghs_compdb.py").as_posix(),
+                (ROOT / "scripts/compdb/pt_ghs_compdb.py").as_posix(),
+            )
+            self.assertEqual(
+                task["options"]["env"]["PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY"].replace(
+                    "\\", "/"
+                ),
+                (ROOT / "scripts").as_posix(),
             )
 
     def test_pt_dispatcher_supports_interactive_cancel_and_direct_dispatch(self):
@@ -1398,9 +1403,9 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 "reset/pt_reset.sh",
                 "pt",
                 "pt.commands.tsv",
-                "pt_ghs_compdb.py",
-                "pt_generate-vscode-workspaces.ps1",
-                "pt_refresh-clangd-databases.ps1",
+                "compdb/pt_ghs_compdb.py",
+                "compdb/pt_refresh-clangd-databases.ps1",
+                "vscode/pt_generate-vscode-workspaces.ps1",
             ):
                 self.assertEqual(
                     (playground / "scripts" / script).read_bytes(),
@@ -1416,6 +1421,15 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 ],
                 check=True,
             )
+            listed = subprocess.run(
+                launcher_command(playground / "scripts/pt", "--list"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=True,
+            )
+            self.assertIn("pt_generate-vscode-workspaces", listed.stdout)
+            self.assertIn("pt_refresh-clangd-databases", listed.stdout)
             self.assertFalse((playground / "scripts/__pycache__").exists())
 
     def test_yazi_empty_cwd_file_does_not_convert_empty_path(self):

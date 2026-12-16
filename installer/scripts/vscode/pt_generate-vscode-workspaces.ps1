@@ -233,8 +233,9 @@ if ([string]::IsNullOrWhiteSpace($PersonalToolsScriptsDirectory)) {
     if (-not [string]::IsNullOrWhiteSpace($env:PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY)) {
         $PersonalToolsScriptsDirectory = $env:PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY
     } else {
+        $scriptCandidates = @((Split-Path -Parent $PSScriptRoot))
         $terminalSetupRoot = Join-Path $ProjectRootDirectory 'playground\cloned\terminal-setup'
-        $scriptCandidates = @(
+        $scriptCandidates += @(
             (Join-Path $terminalSetupRoot 'output\scripts'),
             (Join-Path $terminalSetupRoot 'personal-tools\scripts')
         )
@@ -245,12 +246,12 @@ if ([string]::IsNullOrWhiteSpace($PersonalToolsScriptsDirectory)) {
             } |
             Select-Object -First 1
         if ([string]::IsNullOrWhiteSpace($PersonalToolsScriptsDirectory)) {
-            $PersonalToolsScriptsDirectory = Join-Path $terminalSetupRoot 'personal-tools\scripts'
+            $PersonalToolsScriptsDirectory = $scriptCandidates[0]
         }
     }
 }
 $PersonalToolsScriptsDirectory = [IO.Path]::GetFullPath($PersonalToolsScriptsDirectory)
-$bundledParserPath = Join-Path $PersonalToolsScriptsDirectory 'pt_ghs_compdb.py'
+$bundledParserPath = Join-Path (Join-Path $PersonalToolsScriptsDirectory 'compdb') 'pt_ghs_compdb.py'
 if ([string]::IsNullOrWhiteSpace($ParserPath)) {
     if (-not [string]::IsNullOrWhiteSpace($env:PT_PARSER_PATH)) {
         $ParserPath = $env:PT_PARSER_PATH

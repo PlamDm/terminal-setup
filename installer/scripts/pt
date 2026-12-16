@@ -158,7 +158,7 @@ run_clangd_cc() {
       return 2
     fi
   done
-  run_powershell_script "$script_dir/pt_refresh-clangd-databases.ps1" \
+  run_powershell_script "$script_dir/compdb/pt_refresh-clangd-databases.ps1" \
     -RequireExisting \
     -Series "$PT_SERIES" \
     -Projects "$PT_PROJECT_SUFFIX" \

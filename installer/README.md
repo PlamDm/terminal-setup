@@ -296,8 +296,8 @@ personal-tools/
     scripts/                     personal scripts (pt_ command prefix)
       pt                          interactive script dispatcher
       pt.commands.tsv             dispatcher and VS Code task catalog
-      pt_generate-vscode-workspaces.ps1
-      pt_refresh-clangd-databases.ps1
+      compdb/                     GHS-to-clangd compile database helpers
+      vscode/                     VS Code workspace generator
       gitlab-tools/               GitLab CLI scripts
       init/                       repo manifest initializers
       reset/                      repo-client cleanup helper (pt_reset.sh)
@@ -323,8 +323,8 @@ test modules keep the `test_pt_` naming convention. After activation, run `pt`
 to choose a script interactively, `pt --list` to see the available commands, or
 `pt pt_init_common` to use the shared ZC manifest remote. The generated ZC VS
 Code workspaces expose the same dispatcher as a `pt` task running in d_t Bash.
-The clangd refresh helper also includes `pt_ghs_compdb.py`, so GHS compile
-database conversion no longer depends on a separate parser checkout.
+The `compdb` helpers include `pt_ghs_compdb.py`, so GHS compile database
+conversion no longer depends on a separate parser checkout.
 
 `pt_init` preserves its configured per-variant manifest selection.
 `pt_init_common` uses
