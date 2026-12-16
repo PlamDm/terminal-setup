@@ -1401,6 +1401,14 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                     encoding="utf-8"
                 )
             )
+            for setting_name in (
+                "files.exclude",
+                "files.watcherExclude",
+                "search.exclude",
+            ):
+                excludes = workspace["settings"][setting_name]
+                self.assertIs(excludes.get("**/bazel_wsp"), True)
+                self.assertIs(excludes.get("**/bazel_wsp/**"), True)
             task = next(item for item in workspace["tasks"]["tasks"] if item["label"] == "pt")
             self.assertEqual(
                 task["options"]["env"]["PT_PARSER_PATH"].replace("\\", "/"),
@@ -1800,12 +1808,23 @@ cygpath() {
   esac
 }
 command() {
-  if [ "$#" -ge 2 ] && [ "$1" = -v ] && [ "$2" = yazi.cmd ]; then return 0; fi
-  if [ "$1" = yazi.cmd ]; then
+  if [ "$#" -ge 2 ] && [ "$1" = -v ] && [ "$2" = yazi ]; then return 0; fi
+  if [ "$1" = yazi ]; then
+    shift
+    local pd_test_cwd_file=
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --cwd-file ] && [ "$#" -ge 2 ]; then
+        pd_test_cwd_file=$2
+        shift 2
+      else
+        shift
+      fi
+    done
+    [ -n "$pd_test_cwd_file" ] || return 1
     if [ -n "$PD_TEST_YAZI_OUTPUT" ]; then
-      printf '%s' "$PD_TEST_YAZI_OUTPUT" > "$PD_YAZI_CWD_FILE"
+      printf '%s' "$PD_TEST_YAZI_OUTPUT" > "$pd_test_cwd_file"
     else
-      printf '\n' > "$PD_YAZI_CWD_FILE"
+      printf '\n' > "$pd_test_cwd_file"
     fi
     return 0
   fi
@@ -1831,7 +1850,7 @@ yazi || exit
                 [BASH, "-c", script, "check", shell_path(playground / "config/shell/env-extra.sh")],
                 env=environment, check=True,
             )
-            self.assertEqual(cygpath_log.read_text().splitlines(), ["-m", "-m", "-u"])
+            self.assertEqual(cygpath_log.read_text().splitlines(), ["-u"])
 
     def test_copilot_inline_images_are_disabled_in_seeded_settings(self):
         with tempfile.TemporaryDirectory(prefix="pd-copilot-settings-") as directory:
@@ -1842,6 +1861,7 @@ yazi || exit
             self.assertIs(settings.get("inlineImages"), False)
             self.assertEqual(settings.get("model"), "gpt-6-luna")
             self.assertEqual(settings.get("effortLevel"), "max")
+            self.assertEqual(settings.get("contextTier"), "long_context")
 
     def test_yazi_full_menu_and_helpers_are_seeded(self):
         with tempfile.TemporaryDirectory(prefix="pd-yazi-menu-") as directory:

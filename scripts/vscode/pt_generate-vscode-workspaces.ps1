@@ -399,14 +399,16 @@ $projectSearchFolderAliases = @{
     Hsm = @('Hsm', 'HSM_hex', 'HSMEnDecryptionKey', 'HSMSignatureKeyPair')
     Hsm_Upd = @('HsmUpd', 'Hsm_Upd', 'hsm_upd')
 }
-# Keep GenData searchable for configuration tracing, but ignore caches and DaVinci LOBS.
-$cacheAndLobsExcludePatterns = @(
+# Keep GenData searchable for configuration tracing, but ignore caches, DaVinci LOBS, and Bazel workspaces.
+$workspaceExcludePatterns = @(
     '**/.cache',
     '**/.cache/**',
     '**/*Cache',
     '**/*Cache/**',
     '**/lobs',
-    '**/lobs/**'
+    '**/lobs/**',
+    '**/bazel_wsp',
+    '**/bazel_wsp/**'
 )
 
 $workspaces = [Collections.Generic.List[object]]::new()
@@ -618,7 +620,7 @@ if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }
         $watcherExclude = [ordered]@{
             '**/external/**' = $true
         }
-        foreach ($excludePattern in $cacheAndLobsExcludePatterns) {
+        foreach ($excludePattern in $workspaceExcludePatterns) {
             $filesExclude[$excludePattern] = $true
             $searchExclude[$excludePattern] = $true
             $watcherExclude[$excludePattern] = $true
