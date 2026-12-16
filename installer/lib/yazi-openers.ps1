@@ -160,10 +160,13 @@ function Get-PDYaziAvailableOpeners {
     }
 
     $weztermLauncher = Join-Path $binDirectory 'wezterm\wezterm.cmd'
+    $minttyExecutable = Join-Path $PlaygroundRoot 'install\msys2\usr\bin\mintty.exe'
+    $minttyAvailable = Test-PDYaziExecutableAvailable `
+        -CommandNames @('mintty.exe', 'mintty.cmd') -Paths @($minttyExecutable)
     $copilotLauncher = Join-Path $binDirectory 'copilot\copilot.cmd'
     $copilotScript = Join-Path $configYazi 'scripts\open-copilot-tab.ps1'
     $copilotRunner = Join-Path $configYazi 'scripts\run-copilot.ps1'
-    if ((Test-Path -LiteralPath $weztermLauncher -PathType Leaf) -and
+    if (((Test-Path -LiteralPath $weztermLauncher -PathType Leaf) -or $minttyAvailable) -and
         (Test-Path -LiteralPath $copilotLauncher -PathType Leaf) -and
         (Test-Path -LiteralPath $copilotScript -PathType Leaf) -and
         (Test-Path -LiteralPath $copilotRunner -PathType Leaf)) {

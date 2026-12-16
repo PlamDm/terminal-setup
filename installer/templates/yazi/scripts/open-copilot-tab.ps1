@@ -12,8 +12,12 @@ $workingDirectoryItem = Get-Item -LiteralPath $workingDirectory
 if (-not $workingDirectoryItem.PSIsContainer) {
     throw "Yazi working directory is not a directory: $workingDirectory"
 }
-if ([string]::IsNullOrWhiteSpace($env:WEZTERM_PANE)) {
-    throw 'WezTerm pane context is missing; launch Yazi from WezTerm to open Copilot in the same window.'
+$weztermPane = $env:WEZTERM_PANE
+$useWezTerm = -not [string]::IsNullOrWhiteSpace($weztermPane)
+$isMintty = -not [string]::IsNullOrWhiteSpace($env:MINTTY_PID) -or
+    -not [string]::IsNullOrWhiteSpace($env:MINTTY_VERSION)
+if (-not $useWezTerm -and -not $isMintty) {
+    throw 'Terminal context is missing; launch Yazi from WezTerm or Mintty to open Copilot in a new tab.'
 }
 
 $personalToolsRoot = $env:PD_PLAYGROUND_ROOT
@@ -47,22 +51,30 @@ function Get-ExternalPath {
     return $externalEntries -join [string]$separator
 }
 $weztermExecutable = Join-Path $personalToolsRoot 'bin\wezterm\wezterm.cmd'
+$minttyExecutable = Join-Path $personalToolsRoot 'install\msys2\usr\bin\mintty.exe'
+if (-not $useWezTerm) {
+    $minttyCommand = Get-Command -Name @('mintty.exe', 'mintty.cmd') `
+        -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -ne $minttyCommand) {
+        $minttyExecutable = $minttyCommand.Source
+    }
+}
 $powershellExecutable = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $copilotScript = Join-Path $PSScriptRoot 'run-copilot.ps1'
-foreach ($path in @($weztermExecutable, $powershellExecutable, $copilotScript)) {
+foreach ($path in @($powershellExecutable, $copilotScript)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required executable or script was not found: $path"
     }
 }
+if ($useWezTerm -and -not (Test-Path -LiteralPath $weztermExecutable -PathType Leaf)) {
+    throw "Required executable or script was not found: $weztermExecutable"
+}
+if (-not $useWezTerm -and -not (Test-Path -LiteralPath $minttyExecutable -PathType Leaf)) {
+    throw 'Mintty was not found; launch Yazi from an installation that exposes mintty.exe.'
+}
 
-$spawnArguments = @(
-    'cli'
-    'spawn'
-    '--pane-id'
-    $env:WEZTERM_PANE
-    '--cwd'
-    $workingDirectoryItem.FullName
-    '--'
+$copilotArguments = @(
     $powershellExecutable
     '-NoLogo'
     '-NoProfile'
@@ -71,15 +83,37 @@ $spawnArguments = @(
     '-File'
     $copilotScript
 )
+if ($useWezTerm) {
+    $terminalExecutable = $weztermExecutable
+    $terminalName = 'WezTerm'
+    $spawnArguments = @(
+        'cli'
+        'spawn'
+        '--pane-id'
+        $weztermPane
+        '--cwd'
+        $workingDirectoryItem.FullName
+        '--'
+    ) + $copilotArguments
+} else {
+    $terminalExecutable = $minttyExecutable
+    $terminalName = 'Mintty'
+    $spawnArguments = @(
+        '--tabbar'
+        '--dir'
+        $workingDirectoryItem.FullName
+        '--exec'
+    ) + $copilotArguments
+}
 $originalPath = $env:PATH
-$weztermExitCode = 1
+$terminalExitCode = 1
 try {
     $env:PATH = Get-ExternalPath -Root $personalToolsRoot -PathValue $originalPath
-    & $weztermExecutable @spawnArguments | Out-Null
-    $weztermExitCode = $LASTEXITCODE
+    & $terminalExecutable @spawnArguments | Out-Null
+    $terminalExitCode = $LASTEXITCODE
 } finally {
     $env:PATH = $originalPath
 }
-if ($weztermExitCode -ne 0) {
-    throw "WezTerm could not open the Copilot tab (exit code $weztermExitCode)."
+if ($terminalExitCode -ne 0) {
+    throw "$terminalName could not open the Copilot tab (exit code $terminalExitCode)."
 }

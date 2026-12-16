@@ -232,6 +232,7 @@ $selectedFile = Join-Path $fileDirectory 'selected file.txt'
 $gitArgumentsFile = Join-Path $testRoot 'git-args.txt'
 $rustifiedGitArgumentsFile = Join-Path $testRoot 'rustifiedgit-args.txt'
 $weztermArgumentsFile = Join-Path $testRoot 'wezterm-args.txt'
+$minttyArgumentsFile = Join-Path $testRoot 'mintty-args.txt'
 $copilotArgumentsFile = Join-Path $testRoot 'copilot-args.txt'
 $vscodeArgumentsFile = Join-Path $testRoot 'vscode-args.txt'
 $notepadArgumentsFile = Join-Path $testRoot 'notepad-args.txt'
@@ -244,9 +245,12 @@ $environmentNames = @(
     'PD_PLAYGROUND_ROOT',
     'PATH',
     'WEZTERM_PANE',
+    'MINTTY_PID',
+    'MINTTY_VERSION',
     'YAZI_TEST_GIT_ARGS',
     'YAZI_TEST_RUSTIFIEDGIT_ARGS',
     'YAZI_TEST_WEZTERM_ARGS',
+    'YAZI_TEST_MINTTY_ARGS',
     'YAZI_TEST_COPILOT_ARGS',
     'YAZI_TEST_VSCODE_ARGS',
     'YAZI_TEST_NOTEPAD_ARGS',
@@ -365,6 +369,12 @@ try {
         '>"%YAZI_TEST_WEZTERM_ARGS%" echo %*',
         'exit /b 0'
     ) -join [Environment]::NewLine
+    $minttyStub = @(
+        '@echo off',
+        'set "PATH=%YAZI_TEST_PATH_PREFIX%;%PATH%"',
+        '>"%YAZI_TEST_MINTTY_ARGS%" echo %*',
+        'exit /b 0'
+    ) -join [Environment]::NewLine
     $copilotStub = @(
         '@echo off',
         'set "PATH=%YAZI_TEST_PATH_PREFIX%;%PATH%"',
@@ -384,6 +394,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $gitLauncherDirectory 'git.cmd'), $gitStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $rustifiedGitLauncherDirectory 'rustifiedgit.cmd'), $rustifiedGitStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $weztermLauncherDirectory 'wezterm.cmd'), $weztermStub, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $testBin 'mintty.cmd'), $minttyStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $copilotLauncherDirectory 'copilot.cmd'), $copilotStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $testBin 'notepad++.cmd'), $notepadStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $testBin 'code.cmd'), $vscodeStub, [Text.Encoding]::ASCII)
@@ -415,11 +426,30 @@ try {
         (Join-Path $repository 'templates\yazi\scripts\open-vscode.ps1'),
         (Join-Path $notepadScriptDirectory 'open-vscode.ps1')
     )
+    [IO.File]::Copy(
+        (Join-Path $repository 'templates\yazi\scripts\open-copilot-tab.ps1'),
+        (Join-Path $notepadScriptDirectory 'open-copilot-tab.ps1')
+    )
+    [IO.File]::Copy(
+        (Join-Path $repository 'templates\yazi\scripts\run-copilot.ps1'),
+        (Join-Path $notepadScriptDirectory 'run-copilot.ps1')
+    )
     $availableOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
     foreach ($availableOpener in @('edit', 'notepadpp', 'notepadpp_dir', 'vscode')) {
         if ($availableOpener -notin $availableOpeners) {
             throw "An installed external opener was not detected: $availableOpener"
         }
+    }
+    $weztermLauncherPath = Join-Path $weztermLauncherDirectory 'wezterm.cmd'
+    $disabledWezTermLauncherPath = $weztermLauncherPath + '.test-disabled'
+    Move-Item -LiteralPath $weztermLauncherPath -Destination $disabledWezTermLauncherPath
+    try {
+        $minttyOnlyOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    } finally {
+        Move-Item -LiteralPath $disabledWezTermLauncherPath -Destination $weztermLauncherPath
+    }
+    if ('copilot' -notin $minttyOnlyOpeners) {
+        throw 'Copilot was not detected when Mintty was available.'
     }
     & (Join-Path $repository 'templates\yazi\scripts\open-notepadpp.ps1') $selectedFile
     if ($LASTEXITCODE -ne 0) { throw 'The Yazi Notepad++ helper failed its external-launch test.' }
@@ -457,6 +487,22 @@ try {
     if (-not $weztermArguments.Contains('--pane-id 4242') -or
         -not $weztermArguments.Contains($yaziWorkingDirectory)) {
         throw 'The Yazi Copilot tab helper did not preserve its pane ID and working directory.'
+    }
+
+    $env:WEZTERM_PANE = ''
+    $env:MINTTY_PID = '4243'
+    $env:MINTTY_VERSION = '3.7.9'
+    $env:YAZI_TEST_MINTTY_ARGS = $minttyArgumentsFile
+    $minttyTestPath = $testBin + ';' + $testPath
+    $env:PATH = $minttyTestPath
+    & (Join-Path $repository 'templates\yazi\scripts\open-copilot-tab.ps1') '__YAZI_CWD__' $yaziWorkingDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'The Yazi Copilot helper failed to launch Mintty.' }
+    if ($env:PATH -cne $minttyTestPath) { throw 'The Yazi Copilot helper did not restore PATH after spawning Mintty.' }
+    $minttyArguments = [IO.File]::ReadAllText($minttyArgumentsFile)
+    foreach ($required in @('--tabbar', '--dir', $yaziWorkingDirectory, '--exec', 'run-copilot.ps1')) {
+        if (-not $minttyArguments.Contains($required)) {
+            throw "The Yazi Copilot helper did not pass the expected Mintty argument: $required"
+        }
     }
 
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
