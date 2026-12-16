@@ -125,9 +125,14 @@ if _pd_native_command_path yazi >/dev/null 2>&1; then
       "$_pd_native_exe" "$@" --cwd-file "$_pd_cwd_file" || _pd_status=$?
     if [ -s "$_pd_cwd_file" ]; then
       IFS= read -r _pd_new_cwd < "$_pd_cwd_file" || _pd_new_cwd=
+      _pd_new_cwd=${_pd_new_cwd%$'\r'}
       case "$_pd_new_cwd" in
         [A-Za-z]:*)
-          _pd_new_cwd="$(cygpath -u "$_pd_new_cwd")" || _pd_new_cwd= ;;
+          _pd_new_cwd="$(cygpath -u "$_pd_new_cwd")" || {
+            printf 'terminal-setup: cannot convert Yazi directory: %s\n' "$_pd_new_cwd" >&2
+            rm -f -- "$_pd_cwd_file"
+            return 1
+          } ;;
       esac
       [ -z "$_pd_new_cwd" ] || cd -- "$_pd_new_cwd" || _pd_status=$?
     fi

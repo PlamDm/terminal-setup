@@ -423,4 +423,44 @@ EOF
   [ "$PWD" = "$PD_ROOT/state/selected-directory" ]
 )
 pd_test_windows_yazi_launcher
+
+pd_test_native_yazi_cwd() (
+  local pd_root="$pd_test/native-yazi-cwd"
+  mkdir -p "$pd_root/state/selected directory" "$pd_root/install/yazi" "$pd_root/bin"
+  cp "$pd_repository/lib/native-activate.sh" "$pd_root/activate-native.sh"
+  printf 'yazi\tinstall/yazi/yazi\n' > "$pd_root/state/native-commands.tsv"
+  : > "$pd_root/state/bin-layout.tsv"
+  cat > "$pd_root/install/yazi/yazi" <<'EOF'
+#!/bin/sh
+pd_cwd_file=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --cwd-file ] && [ "$#" -ge 2 ]; then
+    pd_cwd_file="$2"
+    shift 2
+  else
+    shift
+  fi
+done
+[ -n "$pd_cwd_file" ] || exit 91
+printf '%s\r\n' 'C:/native-yazi-cwd/state/selected directory' > "$pd_cwd_file"
+EOF
+  chmod 755 "$pd_root/install/yazi/yazi"
+  cygpath() {
+    case "$1" in
+      -m) printf 'C:/native-yazi-cwd\n' ;;
+      -u)
+        [ "${2:-}" = 'C:/native-yazi-cwd/state/selected directory' ] || return 64
+        printf '%s\n' "$pd_root/state/selected directory" ;;
+      *) return 64 ;;
+    esac
+  }
+  uname() {
+    if [ "${1:-}" = -s ]; then printf 'MINGW64_NT\n'; else command uname "$@"; fi
+  }
+  . "$pd_root/activate-native.sh"
+  cd "$pd_root"
+  yazi
+  [ "$PWD" = "$pd_root/state/selected directory" ]
+)
+pd_test_native_yazi_cwd
 printf 'Unix cache, lock resolution, offline linking and prefix relocation checks passed.\n'
