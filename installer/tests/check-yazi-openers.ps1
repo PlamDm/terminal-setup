@@ -8,6 +8,7 @@ $installerShell = [IO.File]::ReadAllText((Join-Path $repository 'install.sh'))
 $environment = [IO.File]::ReadAllText((Join-Path $repository 'lib\environment.sh'))
 $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
 $configHelper = [IO.File]::ReadAllText((Join-Path $repository 'set-yazi-config-home.cmd'))
+. (Join-Path $repository 'lib\yazi-openers.ps1')
 foreach ($config in @($source, $template)) {
     foreach ($required in @(
         'notepadpp',
@@ -43,7 +44,8 @@ foreach ($config in @($source, $template)) {
         'mime = "folder/*"',
         'mime = "text/*"',
         'open_offset = [0, 1, 80, 24]',
-        'ya emit plugin fzf'
+        'ya emit plugin fzf',
+        "run = 'vscode-yazi.cmd %s'"
     )) {
         if (-not $config.Contains($required)) { throw "Missing Yazi menu configuration: $required" }
     }
@@ -87,6 +89,53 @@ foreach ($config in @($source, $template)) {
     }
 }
 if ($source -cne $template) { throw 'The Yazi source and template configurations differ.' }
+$keymapSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\keymap.toml'))
+$keymapTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\keymap.toml'))
+if ($keymapSource -cne $keymapTemplate) { throw 'The Yazi source and template keymaps differ.' }
+foreach ($required in @('on = ["c", "b"]', 'run = "plugin copy-bash-path"', 'desc = "Copy Bash path"')) {
+    if (-not $keymapSource.Contains($required)) { throw "The Yazi Bash-path keymap is missing: $required" }
+}
+$copyBashPathPlugin = [IO.File]::ReadAllText(
+    (Join-Path $repository 'templates\yazi\plugins\copy-bash-path.yazi\main.lua')
+)
+foreach ($required in @(
+    'ya.clipboard(table.concat(bash_paths, "\n"))',
+    'path:sub(1, 8):lower() == "//?/unc/"',
+    'path:match("^//%?/[A-Za-z]:/")',
+    'drive:lower()'
+)) {
+    if (-not $copyBashPathPlugin.Contains($required)) {
+        throw "The Bash-path plugin is missing path conversion behavior: $required"
+    }
+}
+$minimalOpeners = @('open', 'play', 'extract', 'reveal', 'explorer', 'vscode')
+$filteredConfig = Get-PDYaziFilteredConfig -Content $template -AvailableOpeners $minimalOpeners
+foreach ($line in $filteredConfig -split "`r?`n" | Where-Object { $_ -match '\buse\s*=\s*\[' }) {
+    $use = [regex]::Match($line, '\buse\s*=\s*\[(?<items>[^\]]*)\]')
+    $unquotedItems = [regex]::Replace($use.Groups['items'].Value, '"[^"]+"', '')
+    if ($unquotedItems -match '[^\s,]') {
+        throw "The filtered Yazi open rule contains an unquoted opener: $line"
+    }
+}
+foreach ($unavailable in @(
+    'edit', 'notepadpp', 'notepadpp_dir', 'compare_selected', 'hexview', 'wireshark',
+    'hxd', 'renesas_flash_programmer', 'jflash', 'arxml_visualizer', 'fzf_search',
+    'rsgit', 'rsgit_dir', 'rsgit-fh', 'copilot', 'brave_pdf', 'psexe'
+)) {
+    if ($filteredConfig -match "(?m)^\s*$([regex]::Escape($unavailable))\s*=\s*\[" -or
+        $filteredConfig.Contains('"' + $unavailable + '"')) {
+        throw "An unavailable Yazi opener was retained: $unavailable"
+    }
+}
+if (-not $filteredConfig.Contains("run = 'vscode-yazi.cmd %s'")) {
+    throw 'The available VS Code opener does not use its managed Yazi launcher.'
+}
+$noVscodeConfig = Get-PDYaziFilteredConfig -Content $template `
+    -AvailableOpeners @('open', 'play', 'extract', 'reveal', 'explorer')
+if ($noVscodeConfig -match '(?m)^\s*vscode\s*=\s*\[' -or
+    $noVscodeConfig.Contains('"vscode"')) {
+    throw 'An unavailable VS Code opener was retained.'
+}
 $notepadppRunner = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\scripts\open-notepadpp.ps1'))
 foreach ($required in @(
     '$maximumDirectPathLength = 250',
@@ -100,6 +149,11 @@ foreach ($required in @(
         throw "The Yazi Notepad++ helper is missing long-path handling: $required"
     }
 }
+$vscodeRunner = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\scripts\open-vscode.ps1'))
+if (-not $vscodeRunner.Contains('Programs\Microsoft VS Code\Code.exe') -or
+    -not $vscodeRunner.Contains('Microsoft VS Code\Code.exe')) {
+    throw 'The Yazi VS Code helper does not find standard user and system installations.'
+}
 $copilotRunner = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\scripts\run-copilot.ps1'))
 if (-not $copilotRunner.Contains("'bin\copilot\copilot.cmd'")) {
     throw 'The Yazi Copilot helper does not target the managed Copilot launcher.'
@@ -110,7 +164,9 @@ foreach ($required in @(
     'templates\yazi\scripts\open-rsgit-file-history.ps1',
     'templates\yazi\scripts\rsgit-warm-commit-graph.ps1',
     'templates\yazi\scripts\run-copilot.ps1',
-    'templates\yazi\plugins\compare-menu.yazi\main.lua'
+    'templates\yazi\scripts\open-vscode.ps1',
+    'templates\yazi\plugins\compare-menu.yazi\main.lua',
+    'templates\yazi\plugins\copy-bash-path.yazi\main.lua'
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $repository $required) -PathType Leaf)) {
         throw "The Yazi menu dependency is missing: $required"
@@ -135,8 +191,11 @@ foreach ($required in @(
     'copilot-yazi.cmd',
     'notepadpp-yazi.cmd',
     'rsgit-fh-yazi.cmd',
+    'vscode-yazi.cmd',
     'open-notepadpp.ps1',
     'open-rsgit-file-history.ps1',
+    'open-vscode.ps1',
+    'Update-PDYaziMenu',
     'Write-YaziIntegrationLaunchers',
     'set-yazi-config-home.cmd',
     'PD_YAZI_CWD_FILE'
@@ -159,6 +218,11 @@ if (-not $installerShell.Contains($installScript)) {
 if (-not $installerShell.Contains('rsgit-warm-commit-graph.ps1')) {
     throw 'The installer does not copy the background commit-graph worker into the managed tools bin.'
 }
+foreach ($required in @('open-copilot-tab.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi')) {
+    if (-not $installerShell.Contains($required)) {
+        throw "The Bash installer does not seed a Yazi dependency: $required"
+    }
+}
 
 $testRoot = Join-Path $env:TEMP ('yazi-rsgit-fh-' + [Guid]::NewGuid().ToString('N'))
 $testBin = Join-Path $testRoot 'bin'
@@ -169,6 +233,10 @@ $gitArgumentsFile = Join-Path $testRoot 'git-args.txt'
 $rustifiedGitArgumentsFile = Join-Path $testRoot 'rustifiedgit-args.txt'
 $weztermArgumentsFile = Join-Path $testRoot 'wezterm-args.txt'
 $copilotArgumentsFile = Join-Path $testRoot 'copilot-args.txt'
+$vscodeArgumentsFile = Join-Path $testRoot 'vscode-args.txt'
+$notepadArgumentsFile = Join-Path $testRoot 'notepad-args.txt'
+$yaziConfigFixture = Join-Path $testRoot 'config\yazi.toml'
+$keymapFixture = Join-Path $testRoot 'config\keymap.toml'
 $commitGraphPath = Join-Path $testRoot 'objects\info\commit-graph'
 $commitGraphChainPath = Join-Path $testRoot 'objects\info\commit-graphs\commit-graph-chain'
 $warmupMarker = Join-Path $testRoot 'warmup-launched.txt'
@@ -180,6 +248,10 @@ $environmentNames = @(
     'YAZI_TEST_RUSTIFIEDGIT_ARGS',
     'YAZI_TEST_WEZTERM_ARGS',
     'YAZI_TEST_COPILOT_ARGS',
+    'YAZI_TEST_VSCODE_ARGS',
+    'YAZI_TEST_NOTEPAD_ARGS',
+    'ProgramFiles',
+    'ProgramFiles(x86)',
     'YAZI_TEST_PATH_PREFIX',
     'YAZI_TEST_REPO_ROOT',
     'YAZI_TEST_COMMIT_GRAPH_PATH',
@@ -194,6 +266,60 @@ try {
     [IO.Directory]::CreateDirectory($testBin) | Out-Null
     [IO.Directory]::CreateDirectory($fileDirectory) | Out-Null
     [IO.File]::WriteAllText($selectedFile, '')
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $yaziConfigFixture)) | Out-Null
+    $initialKeymap = "[[mgr.prepend_keymap]]`non = [""c"", ""x""]`nrun = ""help""`n"
+    [IO.File]::WriteAllText($keymapFixture, $initialKeymap)
+    if (-not (Ensure-PDYaziCopyBashPathBinding -KeymapPath $keymapFixture)) {
+        throw 'The Yazi installer did not add the Bash-path key binding.'
+    }
+    $updatedKeymap = [IO.File]::ReadAllText($keymapFixture)
+    if (-not $updatedKeymap.Contains('run = "plugin copy-bash-path"') -or
+        (Ensure-PDYaziCopyBashPathBinding -KeymapPath $keymapFixture)) {
+        throw 'The Yazi installer did not preserve the Bash-path key binding or added it more than once.'
+    }
+    $conflictingKeymap = "[[mgr.prepend_keymap]]`non = [""c"", ""b""]`nrun = ""custom""`n"
+    [IO.File]::WriteAllText($keymapFixture, $conflictingKeymap)
+    if ((Ensure-PDYaziCopyBashPathBinding -KeymapPath $keymapFixture) -or
+        [IO.File]::ReadAllText($keymapFixture) -cne $conflictingKeymap) {
+        throw 'The Yazi installer overwrote a user-assigned c-b key binding.'
+    }
+    $legacyConfig = [regex]::Replace(
+        $template,
+        '(?m)^# (?:BEGIN|END) terminal-setup managed openers\r?\n',
+        ''
+    ).Replace("run = 'vscode-yazi.cmd %s'", 'run = "code %s"')
+    [IO.File]::WriteAllText($yaziConfigFixture, $legacyConfig)
+    [void](Update-PDYaziOpenersConfig -ConfigPath $yaziConfigFixture `
+        -TemplatePath (Join-Path $repository 'templates\yazi\yazi.toml') `
+        -AvailableOpeners $minimalOpeners)
+    $filteredFixture = [IO.File]::ReadAllText($yaziConfigFixture)
+    if (-not $filteredFixture.Contains('# BEGIN terminal-setup managed openers') -or
+        $filteredFixture.Contains('"notepadpp"') -or
+        -not $filteredFixture.Contains("run = 'vscode-yazi.cmd %s'")) {
+        throw 'The Yazi installer did not migrate and filter a legacy default config.'
+    }
+    $allOpeners = @(
+        'open', 'play', 'extract', 'reveal', 'edit', 'notepadpp', 'notepadpp_dir',
+        'explorer', 'vscode', 'compare_selected', 'hexview', 'wireshark', 'hxd',
+        'renesas_flash_programmer', 'jflash', 'arxml_visualizer', 'fzf_search',
+        'rsgit', 'rsgit_dir', 'rsgit-fh', 'copilot', 'brave_pdf', 'psexe'
+    )
+    [void](Update-PDYaziOpenersConfig -ConfigPath $yaziConfigFixture `
+        -TemplatePath (Join-Path $repository 'templates\yazi\yazi.toml') `
+        -AvailableOpeners $allOpeners)
+    $restoredFixture = [IO.File]::ReadAllText($yaziConfigFixture)
+    if (-not $restoredFixture.Contains('notepadpp = [') -or
+        -not $restoredFixture.Contains('rsgit-fh = [')) {
+        throw 'The Yazi installer did not restore openers when their tools became available.'
+    }
+    $customSuffix = "# Preserved user config`n"
+    [IO.File]::AppendAllText($yaziConfigFixture, $customSuffix)
+    [void](Update-PDYaziOpenersConfig -ConfigPath $yaziConfigFixture `
+        -TemplatePath (Join-Path $repository 'templates\yazi\yazi.toml') `
+        -AvailableOpeners $minimalOpeners)
+    if (-not [IO.File]::ReadAllText($yaziConfigFixture).EndsWith($customSuffix)) {
+        throw 'The Yazi opener update did not preserve settings outside its managed section.'
+    }
     $gitLauncherDirectory = Join-Path $testBin 'git'
     $rustifiedGitLauncherDirectory = Join-Path $testBin 'rustifiedgit'
     $weztermLauncherDirectory = Join-Path $testBin 'wezterm'
@@ -245,16 +371,30 @@ try {
         '>"%YAZI_TEST_COPILOT_ARGS%" echo %*',
         'exit /b 0'
     ) -join [Environment]::NewLine
+    $notepadStub = @(
+        '@echo off',
+        '>"%YAZI_TEST_NOTEPAD_ARGS%" echo %*',
+        'exit /b 0'
+    ) -join [Environment]::NewLine
+    $vscodeStub = @(
+        '@echo off',
+        '>"%YAZI_TEST_VSCODE_ARGS%" echo %*',
+        'exit /b 0'
+    ) -join [Environment]::NewLine
     [IO.File]::WriteAllText((Join-Path $gitLauncherDirectory 'git.cmd'), $gitStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $rustifiedGitLauncherDirectory 'rustifiedgit.cmd'), $rustifiedGitStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $weztermLauncherDirectory 'wezterm.cmd'), $weztermStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $copilotLauncherDirectory 'copilot.cmd'), $copilotStub, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $testBin 'notepad++.cmd'), $notepadStub, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $testBin 'code.cmd'), $vscodeStub, [Text.Encoding]::ASCII)
     $env:PD_PLAYGROUND_ROOT = $testRoot
     $env:WEZTERM_PANE = '4242'
     $env:YAZI_TEST_GIT_ARGS = $gitArgumentsFile
     $env:YAZI_TEST_RUSTIFIEDGIT_ARGS = $rustifiedGitArgumentsFile
     $env:YAZI_TEST_WEZTERM_ARGS = $weztermArgumentsFile
     $env:YAZI_TEST_COPILOT_ARGS = $copilotArgumentsFile
+    $env:YAZI_TEST_VSCODE_ARGS = $vscodeArgumentsFile
+    $env:YAZI_TEST_NOTEPAD_ARGS = $notepadArgumentsFile
     $env:YAZI_TEST_PATH_PREFIX = $managedPathPrefix
     $env:PATH = $testPath
     $env:YAZI_TEST_REPO_ROOT = $repoRoot
@@ -263,6 +403,50 @@ try {
     $env:YAZI_TEST_WARMUP_MARKER = $warmupMarker
     [IO.Directory]::CreateDirectory((Split-Path -Parent $commitGraphPath)) | Out-Null
     [IO.File]::WriteAllText($commitGraphPath, 'existing cache')
+
+    $env:PATH = $testBin + ';' + $testPath
+    $notepadScriptDirectory = Join-Path $testRoot 'config\yazi\scripts'
+    [IO.Directory]::CreateDirectory($notepadScriptDirectory) | Out-Null
+    [IO.File]::Copy(
+        (Join-Path $repository 'templates\yazi\scripts\open-notepadpp.ps1'),
+        (Join-Path $notepadScriptDirectory 'open-notepadpp.ps1')
+    )
+    [IO.File]::Copy(
+        (Join-Path $repository 'templates\yazi\scripts\open-vscode.ps1'),
+        (Join-Path $notepadScriptDirectory 'open-vscode.ps1')
+    )
+    $availableOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    foreach ($availableOpener in @('edit', 'notepadpp', 'notepadpp_dir', 'vscode')) {
+        if ($availableOpener -notin $availableOpeners) {
+            throw "An installed external opener was not detected: $availableOpener"
+        }
+    }
+    & (Join-Path $repository 'templates\yazi\scripts\open-notepadpp.ps1') $selectedFile
+    if ($LASTEXITCODE -ne 0) { throw 'The Yazi Notepad++ helper failed its external-launch test.' }
+    if (-not [IO.File]::ReadAllText($notepadArgumentsFile).Contains($selectedFile)) {
+        throw 'The Yazi Notepad++ helper did not forward the selected file path.'
+    }
+
+    & (Join-Path $repository 'templates\yazi\scripts\open-vscode.ps1') $selectedFile
+    if ($LASTEXITCODE -ne 0) { throw 'The Yazi VS Code helper failed its launch test.' }
+    if (-not [IO.File]::ReadAllText($vscodeArgumentsFile).Contains($selectedFile)) {
+        throw 'The Yazi VS Code helper did not forward the selected file path.'
+    }
+
+    $env:PATH = $testPath
+    $testProgramFiles = Join-Path $testRoot 'program-files'
+    $standardCodePath = Join-Path $testProgramFiles 'Microsoft VS Code\Code.exe'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $standardCodePath)) | Out-Null
+    [IO.File]::WriteAllText($standardCodePath, '')
+    [Environment]::SetEnvironmentVariable('ProgramFiles', $testProgramFiles, 'Process')
+    [Environment]::SetEnvironmentVariable('ProgramFiles(x86)', (Join-Path $testProgramFiles 'x86'), 'Process')
+    $installedOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    if ('vscode' -notin $installedOpeners) {
+        throw 'A standard system installation of VS Code was not detected.'
+    }
+    [Environment]::SetEnvironmentVariable('ProgramFiles', $savedEnvironment['ProgramFiles'], 'Process')
+    [Environment]::SetEnvironmentVariable('ProgramFiles(x86)', $savedEnvironment['ProgramFiles(x86)'], 'Process')
+    $env:PATH = $testPath
 
     $yaziWorkingDirectory = Join-Path $testRoot 'Yazi working directory'
     [IO.Directory]::CreateDirectory($yaziWorkingDirectory) | Out-Null

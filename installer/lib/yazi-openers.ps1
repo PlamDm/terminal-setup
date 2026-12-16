@@ -1,0 +1,353 @@
+function Test-PDYaziExecutableAvailable {
+    param(
+        [string[]] $CommandNames = @(),
+        [string[]] $Paths = @()
+    )
+    foreach ($path in $Paths) {
+        if (-not [string]::IsNullOrWhiteSpace($path) -and
+            (Test-Path -LiteralPath $path -PathType Leaf)) {
+            return $true
+        }
+    }
+    foreach ($name in $CommandNames) {
+        if (Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue |
+            Select-Object -First 1) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Get-PDYaziAvailableOpeners {
+    param(
+        [Parameter(Mandatory)][string] $PlaygroundRoot,
+        [string] $DevToolsRoot
+    )
+    $PlaygroundRoot = [IO.Path]::GetFullPath($PlaygroundRoot)
+    if ([string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+        $devToolsRootSetting = Join-Path $PlaygroundRoot 'config\path\devtools-root.txt'
+        if (Test-Path -LiteralPath $devToolsRootSetting -PathType Leaf) {
+            $DevToolsRoot = [IO.File]::ReadAllText($devToolsRootSetting).Trim()
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+        $DevToolsRoot = [IO.Path]::GetFullPath($DevToolsRoot)
+    }
+
+    $binDirectory = Join-Path $PlaygroundRoot 'bin'
+    $configYazi = Join-Path $PlaygroundRoot 'config\yazi'
+    $programFiles = @(
+        [Environment]::GetEnvironmentVariable('ProgramFiles'),
+        [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+    $available = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in @('open', 'play', 'extract', 'reveal')) { [void]$available.Add($name) }
+
+    $notepadLauncher = Join-Path $binDirectory 'notepad++\notepad++.cmd'
+    $notepadScript = Join-Path $configYazi 'scripts\open-notepadpp.ps1'
+    $notepadPaths = @($notepadLauncher)
+    foreach ($directory in $programFiles) {
+        $notepadPaths += Join-Path $directory 'Notepad++\notepad++.exe'
+    }
+    $notepadAvailable = Test-PDYaziExecutableAvailable `
+        -CommandNames @('notepad++.exe', 'notepad++', 'notepad++.cmd') -Paths $notepadPaths
+    if ($notepadAvailable -and (Test-Path -LiteralPath $notepadScript -PathType Leaf)) {
+        foreach ($name in @('edit', 'notepadpp')) { [void]$available.Add($name) }
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('notepad++.cmd') `
+        -Paths @($notepadLauncher)) {
+        [void]$available.Add('notepadpp_dir')
+    }
+
+    $vscodeScript = Join-Path $configYazi 'scripts\open-vscode.ps1'
+    $vscodePaths = @((Join-Path $binDirectory 'vs_code\Code.exe'))
+    $localApplicationData = [Environment]::GetFolderPath('LocalApplicationData')
+    if (-not [string]::IsNullOrWhiteSpace($localApplicationData)) {
+        $vscodePaths += Join-Path $localApplicationData 'Programs\Microsoft VS Code\Code.exe'
+    }
+    foreach ($directory in $programFiles) {
+        $vscodePaths += Join-Path $directory 'Microsoft VS Code\Code.exe'
+    }
+    if ((Test-Path -LiteralPath $vscodeScript -PathType Leaf) -and
+        (Test-PDYaziExecutableAvailable -CommandNames @('code', 'code.cmd', 'code.exe') `
+            -Paths $vscodePaths)) {
+        [void]$available.Add('vscode')
+    }
+
+    if (Test-PDYaziExecutableAvailable -CommandNames @('explorer.exe') `
+        -Paths @((Join-Path $env:SystemRoot 'explorer.exe'))) {
+        [void]$available.Add('explorer')
+    }
+
+    $comparePlugin = Join-Path $configYazi 'plugins\compare-menu.yazi\main.lua'
+    $bcomparePaths = @()
+    if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+        $bcomparePaths += Join-Path $DevToolsRoot 'bin\BC4\BCompare.exe'
+    }
+    if ((Test-Path -LiteralPath $comparePlugin -PathType Leaf) -and
+        (Test-PDYaziExecutableAvailable -CommandNames @('BCompare.exe') -Paths $bcomparePaths)) {
+        [void]$available.Add('compare_selected')
+    }
+
+    $hexViewPaths = @()
+    $arxmlPaths = @()
+    if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+        $hexViewPaths += Join-Path $DevToolsRoot 'bin\zc_odx_creator\HexView\Application\hexview.exe'
+        $arxmlPaths += Join-Path $DevToolsRoot 'bin\ArxmlVisualiser\bin\ARXML Visualizer.exe'
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('HexView.exe') -Paths $hexViewPaths) {
+        [void]$available.Add('hexview')
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('ARXML Visualizer.exe') -Paths $arxmlPaths) {
+        [void]$available.Add('arxml_visualizer')
+    }
+
+    $wiresharkPaths = @()
+    $hxdPaths = @()
+    $jflashPaths = @()
+    $renesasPaths = @()
+    foreach ($directory in $programFiles) {
+        $wiresharkPaths += Join-Path $directory 'Wireshark\Wireshark.exe'
+        $hxdPaths += Join-Path $directory 'HxD\HxD.exe'
+
+        $seggerRoot = Join-Path $directory 'SEGGER'
+        if (Test-Path -LiteralPath $seggerRoot -PathType Container) {
+            foreach ($installDirectory in Get-ChildItem -LiteralPath $seggerRoot -Directory -Filter 'JLink_*') {
+                $jflashPaths += Join-Path $installDirectory.FullName 'JFlash.exe'
+            }
+        }
+
+        $renesasRoot = Join-Path $directory 'Renesas Electronics\Programming Tools'
+        if (Test-Path -LiteralPath $renesasRoot -PathType Container) {
+            foreach ($installDirectory in Get-ChildItem -LiteralPath $renesasRoot -Directory `
+                -Filter 'Renesas Flash Programmer V*') {
+                $renesasPaths += Join-Path $installDirectory.FullName 'RFPV3.exe'
+            }
+        }
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('Wireshark.exe') -Paths $wiresharkPaths) {
+        [void]$available.Add('wireshark')
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('HxD.exe') -Paths $hxdPaths) {
+        [void]$available.Add('hxd')
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('JFlash.exe') -Paths $jflashPaths) {
+        [void]$available.Add('jflash')
+    }
+    if (Test-PDYaziExecutableAvailable -CommandNames @('RFPV3.exe') -Paths $renesasPaths) {
+        [void]$available.Add('renesas_flash_programmer')
+    }
+
+    if (Test-PDYaziExecutableAvailable -CommandNames @('fzf.exe', 'fzf') `
+        -Paths @((Join-Path $binDirectory 'fzf\fzf.cmd'))) {
+        [void]$available.Add('fzf_search')
+    }
+
+    $rustifiedGit = Test-PDYaziExecutableAvailable -CommandNames @('rustifiedgit.cmd', 'rustifiedgit') `
+        -Paths @((Join-Path $binDirectory 'rustifiedgit\rustifiedgit.cmd'))
+    if ($rustifiedGit) {
+        [void]$available.Add('rsgit')
+        [void]$available.Add('rsgit_dir')
+        $historyScript = Join-Path $configYazi 'scripts\open-rsgit-file-history.ps1'
+        $gitPaths = @((Join-Path $binDirectory 'git\git.cmd'))
+        if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+            $gitPaths += Join-Path $DevToolsRoot 'bin\PortableGit\cmd\git.exe'
+        }
+        if ((Test-Path -LiteralPath $historyScript -PathType Leaf) -and
+            (Test-PDYaziExecutableAvailable -CommandNames @('git.exe', 'git') -Paths $gitPaths)) {
+            [void]$available.Add('rsgit-fh')
+        }
+    }
+
+    $weztermLauncher = Join-Path $binDirectory 'wezterm\wezterm.cmd'
+    $copilotLauncher = Join-Path $binDirectory 'copilot\copilot.cmd'
+    $copilotScript = Join-Path $configYazi 'scripts\open-copilot-tab.ps1'
+    $copilotRunner = Join-Path $configYazi 'scripts\run-copilot.ps1'
+    if ((Test-Path -LiteralPath $weztermLauncher -PathType Leaf) -and
+        (Test-Path -LiteralPath $copilotLauncher -PathType Leaf) -and
+        (Test-Path -LiteralPath $copilotScript -PathType Leaf) -and
+        (Test-Path -LiteralPath $copilotRunner -PathType Leaf)) {
+        [void]$available.Add('copilot')
+    }
+
+    $powershellLauncher = Join-Path $binDirectory 'pwsh\pwsh.cmd'
+    if ((Test-Path -LiteralPath $weztermLauncher -PathType Leaf) -and
+        (Test-Path -LiteralPath $powershellLauncher -PathType Leaf)) {
+        [void]$available.Add('psexe')
+    }
+
+    $nativeProgramFiles = [Environment]::GetEnvironmentVariable('ProgramFiles')
+    if (-not [string]::IsNullOrWhiteSpace($nativeProgramFiles)) {
+        $bravePath = Join-Path $nativeProgramFiles 'BraveSoftware\Brave-Browser\Application\brave.exe'
+        if (Test-Path -LiteralPath $bravePath -PathType Leaf) {
+            [void]$available.Add('brave_pdf')
+        }
+    }
+
+    return @($available | Sort-Object)
+}
+
+function Get-PDYaziFilteredConfig {
+    param(
+        [Parameter(Mandatory)][string] $Content,
+        [Parameter(Mandatory)][string[]] $AvailableOpeners
+    )
+    $managedOpeners = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in @(
+        'edit', 'notepadpp', 'notepadpp_dir', 'explorer', 'vscode', 'compare_selected',
+        'hexview', 'wireshark', 'hxd', 'renesas_flash_programmer', 'jflash',
+        'arxml_visualizer', 'fzf_search', 'rsgit', 'rsgit_dir', 'rsgit-fh',
+        'copilot', 'brave_pdf', 'psexe'
+    )) {
+        [void]$managedOpeners.Add($name)
+    }
+    $available = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in $AvailableOpeners) { [void]$available.Add($name) }
+
+    $newline = if ($Content.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = [regex]::Split($Content, "`r?`n")
+    $filteredLines = [Collections.Generic.List[string]]::new()
+    $section = ''
+    $skipOpener = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[(?<name>[^\]]+)\]\s*$') {
+            $section = $Matches.name.ToLowerInvariant()
+            $skipOpener = $false
+            $filteredLines.Add($line)
+            continue
+        }
+        if ($skipOpener) {
+            if ($line -match '^\s*\]\s*,?\s*(?:#.*)?$') { $skipOpener = $false }
+            continue
+        }
+        if ($section -eq 'opener' -and $line -match '^\s*(?<name>[A-Za-z0-9_-]+)\s*=\s*\[') {
+            $name = $Matches.name
+            if ($managedOpeners.Contains($name) -and -not $available.Contains($name)) {
+                $arrayStart = $line.IndexOf('[')
+                $arrayEnd = $line.IndexOf(']', $arrayStart + 1)
+                if ($arrayEnd -lt 0) { $skipOpener = $true }
+                continue
+            }
+        }
+        if ($section -eq 'open') {
+            $use = [regex]::Match($line, '\buse\s*=\s*\[(?<items>[^\]]*)\]')
+            if ($use.Success) {
+                $names = [Collections.Generic.List[string]]::new()
+                foreach ($match in [regex]::Matches($use.Groups['items'].Value, '"(?<name>[^"]+)"')) {
+                    $name = $match.Groups['name'].Value
+                    if (-not $managedOpeners.Contains($name) -or $available.Contains($name)) {
+                        $names.Add($name)
+                    }
+                }
+                $items = if ($names.Count -gt 0) { ' "' + ($names -join '", "') + '" ' } else { ' ' }
+                $replacement = 'use = [' + $items + ']'
+                $line = $line.Substring(0, $use.Index) + $replacement +
+                    $line.Substring($use.Index + $use.Length)
+            }
+        }
+        $filteredLines.Add($line)
+    }
+
+    $filtered = $filteredLines -join $newline
+    if ($available.Contains('vscode')) {
+        $filtered = $filtered.Replace('run = "code %s"', "run = 'vscode-yazi.cmd %s'")
+    }
+    return $filtered
+}
+
+function Get-PDYaziManagedOpenersBlock {
+    param([Parameter(Mandatory)][string] $Content)
+    $startMatches = [regex]::Matches($Content, '(?m)^# BEGIN terminal-setup managed openers\r?$')
+    $endMatches = [regex]::Matches($Content, '(?m)^# END terminal-setup managed openers\r?$')
+    if ($startMatches.Count -eq 0 -and $endMatches.Count -eq 0) { return $null }
+    if ($startMatches.Count -ne 1 -or $endMatches.Count -ne 1 -or
+        $endMatches[0].Index -lt $startMatches[0].Index) {
+        throw 'The Yazi config has incomplete or duplicate terminal-setup opener markers.'
+    }
+    $end = $endMatches[0].Index + $endMatches[0].Length
+    if ($end -lt $Content.Length -and $Content[$end] -eq "`n") { $end++ }
+    return [pscustomobject]@{
+        Start = $startMatches[0].Index
+        Length = $end - $startMatches[0].Index
+        Text = $Content.Substring($startMatches[0].Index, $end - $startMatches[0].Index)
+    }
+}
+
+function Update-PDYaziOpenersConfig {
+    param(
+        [Parameter(Mandatory)][string] $ConfigPath,
+        [Parameter(Mandatory)][string] $TemplatePath,
+        [Parameter(Mandatory)][string[]] $AvailableOpeners
+    )
+    if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
+        throw "The Yazi config to update was not found: $ConfigPath"
+    }
+    if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
+        throw "The Yazi opener template was not found: $TemplatePath"
+    }
+
+    $template = [IO.File]::ReadAllText($TemplatePath)
+    $current = [IO.File]::ReadAllText($ConfigPath)
+    $filteredTemplate = Get-PDYaziFilteredConfig -Content $template -AvailableOpeners $AvailableOpeners
+    $templateBlock = Get-PDYaziManagedOpenersBlock -Content $filteredTemplate
+    if (-not $templateBlock) { throw "The Yazi opener template has no managed opener block: $TemplatePath" }
+
+    $currentBlock = Get-PDYaziManagedOpenersBlock -Content $current
+    if ($currentBlock) {
+        $updated = $current.Substring(0, $currentBlock.Start) + $templateBlock.Text +
+            $current.Substring($currentBlock.Start + $currentBlock.Length)
+    } else {
+        $templateWithoutMarkers = [regex]::Replace(
+            $template,
+            '(?m)^# (?:BEGIN|END) terminal-setup managed openers\r?\n',
+            ''
+        )
+        $legacyTemplate = $templateWithoutMarkers.Replace(
+            "run = 'vscode-yazi.cmd %s'",
+            'run = "code %s"'
+        )
+        $normalize = {
+            param([string] $Value)
+            return $Value.Replace("`r`n", "`n").Replace("`r", "`n")
+        }
+        if ((& $normalize $current) -ceq (& $normalize $templateWithoutMarkers) -or
+            (& $normalize $current) -ceq (& $normalize $legacyTemplate)) {
+            $updated = $filteredTemplate
+        } else {
+            $updated = Get-PDYaziFilteredConfig -Content $current -AvailableOpeners $AvailableOpeners
+        }
+    }
+
+    if ($updated -cne $current) {
+        [IO.File]::WriteAllText($ConfigPath, $updated, [Text.UTF8Encoding]::new($false))
+        return $true
+    }
+    return $false
+}
+
+function Ensure-PDYaziCopyBashPathBinding {
+    param([Parameter(Mandatory)][string] $KeymapPath)
+    if (-not (Test-Path -LiteralPath $KeymapPath -PathType Leaf)) {
+        throw "The Yazi keymap to update was not found: $KeymapPath"
+    }
+    $content = [IO.File]::ReadAllText($KeymapPath)
+    if ($content.Contains('run = "plugin copy-bash-path"')) { return $false }
+    if ($content -match '(?m)^\s*on\s*=\s*\[\s*"c"\s*,\s*"b"\s*\]\s*$') {
+        Write-Warning "The Yazi c-b key is already assigned; the Bash-path copy binding was not added to $KeymapPath."
+        return $false
+    }
+
+    $binding = @'
+[[mgr.prepend_keymap]]
+on = ["c", "b"]
+run = "plugin copy-bash-path"
+desc = "Copy Bash path"
+'@
+    $newline = if ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
+    if (-not $content.EndsWith("`n") -and -not $content.EndsWith("`r")) {
+        $content += $newline
+    }
+    $content += $newline + [regex]::Replace($binding, "`r?`n", $newline) + $newline
+    [IO.File]::WriteAllText($KeymapPath, $content, [Text.UTF8Encoding]::new($false))
+    return $true
+}

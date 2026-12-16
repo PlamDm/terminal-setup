@@ -16,7 +16,50 @@ if ([string]::IsNullOrWhiteSpace($personalToolsRoot)) {
 $personalToolsRoot = [IO.Path]::GetFullPath($personalToolsRoot)
 $notepadLauncher = Join-Path $personalToolsRoot 'bin\notepad++\notepad++.cmd'
 if (-not (Test-Path -LiteralPath $notepadLauncher -PathType Leaf)) {
-    throw "The managed Notepad++ launcher was not found: $notepadLauncher"
+    $externalNotepad = $null
+    foreach ($commandName in @('notepad++.exe', 'notepad++', 'notepad++.cmd')) {
+        $externalCommand = Get-Command -Name $commandName -CommandType Application `
+            -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($externalCommand) {
+            $externalNotepad = $externalCommand.Source
+            break
+        }
+    }
+    if (-not $externalNotepad) {
+        foreach ($directory in @(
+            [Environment]::GetEnvironmentVariable('ProgramFiles'),
+            [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) {
+            $candidate = Join-Path $directory 'Notepad++\notepad++.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $externalNotepad = $candidate
+                break
+            }
+        }
+    }
+    if (-not $externalNotepad) {
+        throw "The managed or installed Notepad++ executable could not be found: $notepadLauncher"
+    }
+
+    $externalPaths = [Collections.Generic.List[string]]::new()
+    foreach ($selectedPath in $Paths) {
+        $path = [string]$selectedPath
+        if (-not [IO.Path]::IsPathRooted($path)) {
+            $path = [IO.Path]::GetFullPath($path)
+        }
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "The selected path is not a file: $path"
+        }
+        $externalPaths.Add($path)
+    }
+    if ($externalPaths.Count -eq 0) {
+        throw 'Yazi did not pass any selected files to the Notepad++ opener.'
+    }
+    & $externalNotepad @externalPaths
+    if ($LASTEXITCODE -ne 0) {
+        throw "Notepad++ exited with code $LASTEXITCODE."
+    }
+    return
 }
 $launcherText = [IO.File]::ReadAllText($notepadLauncher)
 $launcherPattern = '(?m)^"(?<exe>%PD_ROOT%\\install\\notepad\+\+\\[^"]+\\notepad\+\+\.exe)"\s+-multiInst\s+-settingsDir="%PD_ROOT%\\config\\notepad\+\+"'

@@ -118,6 +118,7 @@ if (-not $PSBoundParameters.ContainsKey('Tools') -and -not $Interactive -and
 }
 . (Join-Path $PSScriptRoot 'lib\interactive.ps1')
 . (Join-Path $PSScriptRoot 'lib\packages.ps1')
+. (Join-Path $PSScriptRoot 'lib\yazi-openers.ps1')
 if ($Profile -and $Profile -ine 'dt-shell') {
     throw "Unknown install profile '$Profile'. Supported profiles: dt-shell."
 }
@@ -1073,6 +1074,7 @@ function Write-YaziIntegrationLaunchers {
         @{ Name = 'fzf-yazi.cmd'; Command = 'fzf-yazi'; Script = 'open-with-fzf.ps1' },
         @{ Name = 'notepadpp-yazi.cmd'; Command = 'notepad++'; Script = 'open-notepadpp.ps1' },
         @{ Name = 'rsgit-fh-yazi.cmd'; Command = 'rsgit-fh-yazi'; Script = 'open-rsgit-file-history.ps1' },
+        @{ Name = 'vscode-yazi.cmd'; Command = 'yazi'; Script = 'open-vscode.ps1' },
         @{ Name = 'copilot-yazi.cmd'; Command = 'copilot-yazi'; Script = 'open-copilot-tab.ps1' },
         @{ Name = 'copilot-yazi-bash.cmd'; Command = 'copilot-yazi-bash'; Script = 'open-copilot-bash.ps1' }
     )) {
@@ -1117,6 +1119,27 @@ function Write-YaziIntegrationLaunchers {
             [Text.UTF8Encoding]::new($false)
         )
     }
+}
+function Update-PDYaziMenu {
+    if (-not (Test-PDSelected 'yazi')) { return }
+    $configYazi = Join-Path $configDirectory 'yazi'
+    $templateRoot = Join-Path $PSScriptRoot 'templates\yazi'
+    $pluginSource = Join-Path $templateRoot 'plugins\copy-bash-path.yazi'
+    $pluginDestination = Join-Path $configYazi 'plugins\copy-bash-path.yazi'
+    if (-not (Test-Path -LiteralPath $pluginSource -PathType Container)) {
+        throw "The Yazi Bash-path plugin is missing: $pluginSource"
+    }
+    if (-not (Test-Path -LiteralPath $pluginDestination)) {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $pluginDestination)) | Out-Null
+        Copy-Item -LiteralPath $pluginSource -Destination $pluginDestination -Recurse
+    }
+    [void](Ensure-PDYaziCopyBashPathBinding -KeymapPath (Join-Path $configYazi 'keymap.toml'))
+    $availableOpeners = @(Get-PDYaziAvailableOpeners -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot)
+    $configPath = Join-Path $configYazi 'yazi.toml'
+    $templatePath = Join-Path $templateRoot 'yazi.toml'
+    [void](Update-PDYaziOpenersConfig -ConfigPath $configPath -TemplatePath $templatePath `
+        -AvailableOpeners $availableOpeners)
+    Write-Host '[playground] Updated the Yazi Enter menu for the installed tools.'
 }
 function Update-WezTermMsys2Config {
     $configPath = Join-Path $configDirectory 'wezterm\wezterm.lua'
@@ -1495,7 +1518,10 @@ try {
             Write-PDNativeWindowsCommandManifest -NoMsys2 `
                 -Msys2Roots @($msysRoot, $launcherMsysRoot, $Msys2Root)
             Write-WindowsLaunchers -NoMsys2
-            if (Test-PDSelected 'yazi') { Write-YaziIntegrationLaunchers }
+            if (Test-PDSelected 'yazi') {
+                Write-YaziIntegrationLaunchers
+                Update-PDYaziMenu
+            }
             Write-PDNativeBashActivation -TemplatePath (Join-Path $PSScriptRoot 'lib\native-activate.sh')
         }
     } else {
@@ -1565,6 +1591,7 @@ try {
         if (Test-PDSelected 'wezterm') { Update-WezTermMsys2Config }
         Write-WindowsLaunchers
         Write-YaziIntegrationLaunchers
+        Update-PDYaziMenu
     }
 } finally {
     foreach ($name in $environmentNames) {

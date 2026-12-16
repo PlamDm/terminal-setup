@@ -578,6 +578,29 @@ if pd_selected yazi; then
     mkdir -p "$(dirname "$pd_yazi_notepadpp_script")"
     cp "$PD_DIR/templates/yazi/scripts/open-notepadpp.ps1" "$pd_yazi_notepadpp_script"
   fi
+  for pd_yazi_script in open-copilot-tab.ps1 run-copilot.ps1 open-vscode.ps1; do
+    pd_yazi_script_destination="$PD_ROOT/config/yazi/scripts/$pd_yazi_script"
+    if [ ! -e "$pd_yazi_script_destination" ] && [ ! -L "$pd_yazi_script_destination" ]; then
+      mkdir -p "$(dirname "$pd_yazi_script_destination")"
+      cp "$PD_DIR/templates/yazi/scripts/$pd_yazi_script" "$pd_yazi_script_destination"
+    fi
+  done
+  for pd_yazi_plugin in compare-menu.yazi copy-bash-path.yazi; do
+    pd_yazi_plugin_source="$PD_DIR/templates/yazi/plugins/$pd_yazi_plugin"
+    pd_yazi_plugin_destination="$PD_ROOT/config/yazi/plugins/$pd_yazi_plugin"
+    if [ ! -e "$pd_yazi_plugin_destination" ] && [ ! -L "$pd_yazi_plugin_destination" ]; then
+      mkdir -p "$(dirname "$pd_yazi_plugin_destination")"
+      cp -R "$pd_yazi_plugin_source" "$pd_yazi_plugin_destination"
+    fi
+  done
+  pd_yazi_keymap="$PD_ROOT/config/yazi/keymap.toml"
+  if ! grep -Fq 'run = "plugin copy-bash-path"' "$pd_yazi_keymap"; then
+    if grep -Eq '^[[:space:]]*on[[:space:]]*=[[:space:]]*\[[[:space:]]*"c"[[:space:]]*,[[:space:]]*"b"[[:space:]]*\][[:space:]]*$' "$pd_yazi_keymap"; then
+      log "The Yazi c-b key is already assigned; the Bash-path copy binding was not added."
+    else
+      printf '\n[[mgr.prepend_keymap]]\non = ["c", "b"]\nrun = "plugin copy-bash-path"\ndesc = "Copy Bash path"\n' >> "$pd_yazi_keymap"
+    fi
+  fi
   pd_yazi_graph_worker="$PD_ROOT/bin/rustifiedgit/rsgit-warm-commit-graph.ps1"
   pd_yazi_graph_legacy="$PD_ROOT/bin/rsgit-warm-commit-graph.ps1"
   if [ -e "$pd_yazi_graph_legacy" ] || [ -L "$pd_yazi_graph_legacy" ]; then

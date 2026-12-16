@@ -2,3 +2,8 @@
 on = "<Enter>"
 run = "open --interactive"
 desc = "Choose action for the selected item"
+
+[[mgr.prepend_keymap]]
+on = ["c", "b"]
+run = "plugin copy-bash-path"
+desc = "Copy Bash path"
