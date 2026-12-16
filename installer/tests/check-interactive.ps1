@@ -162,6 +162,10 @@ Assert (Test-PDSelected 'git') 'RustifiedGit did not enable its Git dependency.'
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('rustifiedgit') -DtShellProfile)
 Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -notcontains 'git') `
     'The d_t-shell profile unnecessarily selected a private Git package.'
+Assert (-not (Test-PDRequiredTool -Id 'bash')) `
+    'Bash is locked on in the interactive menu even when the user does not need MSYS2.'
+Assert (Test-PDRequiredTool -Id 'git' -RustifiedGitDev) `
+    'Git is not locked on for RustifiedGit development.'
 $selectedTools = @('vscode')
 Assert (Test-PDSelected 'vscode') 'The selected VS Code feature was not enabled.'
 Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selection or a dependent feature.'

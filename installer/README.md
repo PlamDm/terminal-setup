@@ -155,6 +155,8 @@ to continue. The MSYS2 choice follows tool selection; choosing only VS Code
 skips MSYS2 automatically. Status distinguishes managed tools from commands
 available elsewhere. Selecting a tool installs its managed copy; an unrelated
 command on PATH is not a clean-bootstrap dependency.
+Bash is optional in the tool menu; leave it unchecked when you do not need an
+MSYS2 Bash shell.
 
 On Windows, when WezTerm is selected, the installer also offers a final setup
 step for a separate d_t console launcher. It prompts for the d_t root and

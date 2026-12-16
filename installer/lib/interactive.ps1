@@ -125,6 +125,11 @@ function Get-PDToolStatus {
     return [pscustomobject]@{ Managed = $managed; Available = $available }
 }
 
+function Test-PDRequiredTool {
+    param([string] $Id, [switch] $RustifiedGitDev)
+    return $RustifiedGitDev -and $Id -eq 'git'
+}
+
 function Test-PDInstallPath {
     param([string] $Path)
     return [bool]($Path -match '^[A-Za-z]:[\\/][A-Za-z0-9._\\/-]+$')
@@ -314,7 +319,7 @@ function Show-PDToolSelectionMenu {
         if ($Msys2ReadOnly -and -not ($status.Managed -or $status.Available)) {
             if ($item.Id -in @('git', 'tmux')) { $checked = $false }
         }
-        $required = $item.Id -eq 'bash' -or ($RustifiedGitDev -and $item.Id -eq 'git')
+        $required = Test-PDRequiredTool -Id $item.Id -RustifiedGitDev:$RustifiedGitDev
         if ($required) { $checked = $true }
         $tools += [pscustomobject]@{
             Id = $item.Id; Label = $item.Label; Managed = $status.Managed
@@ -337,7 +342,7 @@ function Show-PDToolSelectionMenu {
                 $tool = $tools[$toolIndex]
                 $check = if ($tool.Checked) { '[x]' } else { '[ ]' }
                 $label = $tool.Label
-                if ($tool.Id -eq 'bash') { $label += ' (required MSYS2 runtime)' }
+                if ($tool.Id -eq 'bash') { $label += ' (optional MSYS2 shell)' }
                 elseif ($RustifiedGitDev -and $tool.Id -eq 'git') { $label += ' (required for RustifiedGit development)' }
                 $managed = if ($tool.Managed) { 'yes' } else { 'no' }
                 $available = if ($tool.Available) { 'yes' } else { 'no' }
