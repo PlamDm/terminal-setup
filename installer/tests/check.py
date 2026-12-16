@@ -1605,6 +1605,8 @@ yazi || exit
             subprocess.run([BASH, "-c", generate, "check", shell_path(playground), shell_path(ROOT)], check=True)
             settings = json.loads((playground / "config/copilot/settings.json").read_text())
             self.assertIs(settings.get("inlineImages"), False)
+            self.assertEqual(settings.get("model"), "gpt-6-luna")
+            self.assertEqual(settings.get("effortLevel"), "max")
 
     def test_yazi_full_menu_and_helpers_are_seeded(self):
         with tempfile.TemporaryDirectory(prefix="pd-yazi-menu-") as directory:
