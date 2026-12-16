@@ -92,10 +92,20 @@ function Get-VariantRootCandidates {
         [Parameter(Mandatory)][string] $Series
     )
 
-    $pattern = "*zc_$Series*"
+    $rootPattern = "*zc_$Series"
+    $versionedRootPattern = "*zc_${Series}_*"
+    $projectPattern = "ZC_$($Series.ToUpperInvariant())_C0_*"
     @(
         Get-ChildItem -LiteralPath $RootDirectory -Directory |
-            Where-Object { $_.Name -like $pattern }
+            Where-Object {
+                if ($_.Name -like $rootPattern -or $_.Name -like $versionedRootPattern) {
+                    return $true
+                }
+                $matchingProject = Get-ChildItem -LiteralPath $_.FullName -Directory |
+                    Where-Object { $_.Name -like $projectPattern } |
+                    Select-Object -First 1
+                $null -ne $matchingProject
+            }
     )
 }
 

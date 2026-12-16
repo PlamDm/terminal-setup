@@ -20,9 +20,10 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO_SCRIPTS = ROOT.parent / "scripts"
 BASH = os.environ.get("TEST_BASH") or shutil.which("bash") or "/bin/bash"
-REPO_INIT = runpy.run_path(ROOT / "scripts/init/pt_init.py")
-REPO_RESET = ROOT / "scripts/reset/pt_reset.sh"
+REPO_INIT = runpy.run_path(REPO_SCRIPTS / "init/pt_init.py")
+REPO_RESET = REPO_SCRIPTS / "reset/pt_reset.sh"
 
 
 def executable(path, source):
@@ -359,7 +360,7 @@ class RepoInitChecks(unittest.TestCase):
         fake_init = types.ModuleType("pt_init")
         fake_init.main = mock.Mock(return_value=17)
         with mock.patch.dict(sys.modules, {"pt_init": fake_init}):
-            common_init = runpy.run_path(ROOT / "scripts/init/pt_init_common.py")
+            common_init = runpy.run_path(REPO_SCRIPTS / "init/pt_init_common.py")
             self.assertEqual(common_init["main"](), 17)
 
         self.assertEqual(
@@ -828,6 +829,53 @@ pd_register_path
                                         check=True, capture_output=True, text=True)
                 self.assertEqual(result.stdout.strip(), shell_path(playground / "bin/codex/codex"))
 
+    def test_script_seeding_skips_generated_vscode_outputs(self):
+        with tempfile.TemporaryDirectory(prefix="pd-script-seeding-") as directory:
+            base = Path(directory)
+            repository = base / "repository"
+            installer = repository / "installer"
+            scripts = repository / "scripts"
+            playground = base / "playground"
+            installer.mkdir(parents=True)
+            (scripts / "compdb").mkdir(parents=True)
+            (scripts / "vscode/compile_commands/r").mkdir(parents=True)
+            (scripts / "vscode/zc_r").mkdir(parents=True)
+            (scripts / "compdb/helper.py").write_text("source script", encoding="utf-8")
+            (scripts / "vscode/compile_commands/r/database.json").write_text(
+                "generated database", encoding="utf-8"
+            )
+            (scripts / "vscode/zc_r/appl.code-workspace").write_text(
+                "generated workspace", encoding="utf-8"
+            )
+
+            seed_scripts = (
+                'set -eu; PD_ROOT=$1; PD_DIR=$2; '
+                '. "$3/lib/environment.sh"; pd_seed_scripts'
+            )
+            subprocess.run(
+                [
+                    BASH,
+                    "-c",
+                    seed_scripts,
+                    "check",
+                    shell_path(playground),
+                    shell_path(installer),
+                    shell_path(ROOT),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(
+                (playground / "scripts/compdb/helper.py").read_text(encoding="utf-8"),
+                "source script",
+            )
+            self.assertFalse(
+                (playground / "scripts/vscode/compile_commands/r/database.json").exists()
+            )
+            self.assertFalse(
+                (playground / "scripts/vscode/zc_r/appl.code-workspace").exists()
+            )
+
     def test_refuses_launcher_target_outside_playground(self):
         with tempfile.TemporaryDirectory(prefix=".check-launcher-", dir=ROOT) as directory:
             script = 'die() { exit 9; }; PD_ROOT=$1; . "$2/lib/environment.sh"; pd_write_launcher codex /usr/bin/codex'
@@ -984,7 +1032,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             subprocess.run([BASH, "-c", generate, "check", shell_path(playground), shell_path(ROOT)], check=True)
             script_tools = playground / "scripts/gitlab-tools"
             self.assertEqual((script_tools / "pt_gitlab_api.py").read_bytes(),
-                             (ROOT / "scripts/gitlab-tools/pt_gitlab_api.py").read_bytes())
+                             (REPO_SCRIPTS / "gitlab-tools/pt_gitlab_api.py").read_bytes())
             self.assertFalse((script_tools / "__pycache__").exists())
             executable(script_tools / "terminal-script-fixture", "#!/bin/sh\nexit 0\n")
             deep_script_directory = script_tools / "depth-fixture"
@@ -1102,7 +1150,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                                check=True)
 
     def test_personal_script_entrypoints_use_pt_prefix(self):
-        scripts = ROOT / "scripts"
+        scripts = REPO_SCRIPTS
         unprefixed = []
         for path in scripts.rglob("*"):
             if not path.is_file() or path.suffix not in {".cmd", ".py", ".ps1", ".sh"}:
@@ -1129,8 +1177,41 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             self.assertTrue(command_id.startswith("pt_"), command_id)
             self.assertTrue((scripts / target).is_file(), target)
 
+    def test_remove_git_index_locks_only_under_git_directories(self):
+        powershell = shutil.which("pwsh") or shutil.which("powershell")
+        if not powershell:
+            self.skipTest("PowerShell is required for the index-lock cleanup script.")
+
+        script = REPO_SCRIPTS / "pt_remove-git-index-locks.ps1"
+        with tempfile.TemporaryDirectory(prefix="pd-index-locks-", dir=ROOT) as directory:
+            root = Path(directory)
+            direct_lock = root / "repo/.git/index.lock"
+            nested_lock = root / "nested/repo/.git/worktrees/linked/index.lock"
+            unrelated_lock = root / "repo/index.lock"
+            for lock in (direct_lock, nested_lock, unrelated_lock):
+                lock.parent.mkdir(parents=True, exist_ok=True)
+                lock.write_text("fixture", encoding="utf-8")
+
+            command = [
+                powershell,
+                "-NoProfile",
+                "-File",
+                str(script),
+                "-Path",
+                str(root),
+            ]
+            subprocess.run([*command, "-WhatIf"], check=True, capture_output=True, text=True)
+            self.assertTrue(direct_lock.exists())
+            self.assertTrue(nested_lock.exists())
+            self.assertTrue(unrelated_lock.exists())
+
+            subprocess.run(command, check=True, capture_output=True, text=True)
+            self.assertFalse(direct_lock.exists())
+            self.assertFalse(nested_lock.exists())
+            self.assertTrue(unrelated_lock.exists())
+
     def test_ghs_compdb_parser_converts_and_writes_clangd_database(self):
-        parser_script = ROOT / "scripts/compdb/pt_ghs_compdb.py"
+        parser_script = REPO_SCRIPTS / "compdb/pt_ghs_compdb.py"
         with tempfile.TemporaryDirectory(prefix="pd-ghs-compdb-") as directory:
             base = Path(directory)
             source_database = base / "compile_commands.json"
@@ -1233,7 +1314,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             )
 
     def test_pt_clangd_command_does_not_require_parser_environment(self):
-        dispatcher = ROOT / "scripts/pt"
+        dispatcher = REPO_SCRIPTS / "pt"
         with tempfile.TemporaryDirectory(prefix="pd-pt-clangd-") as directory:
             fake_bin = Path(directory) / "bin"
             executable(
@@ -1298,7 +1379,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                     "-NoLogo",
                     "-NoProfile",
                     "-File",
-                    str(ROOT / "scripts/vscode/pt_generate-vscode-workspaces.ps1"),
+                    str(REPO_SCRIPTS / "vscode/pt_generate-vscode-workspaces.ps1"),
                     "-WorkspaceDirectory",
                     str(workspace_directory),
                     "-ProjectRootDirectory",
@@ -1323,13 +1404,13 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             task = next(item for item in workspace["tasks"]["tasks"] if item["label"] == "pt")
             self.assertEqual(
                 task["options"]["env"]["PT_PARSER_PATH"].replace("\\", "/"),
-                (ROOT / "scripts/compdb/pt_ghs_compdb.py").as_posix(),
+                (REPO_SCRIPTS / "compdb/pt_ghs_compdb.py").as_posix(),
             )
             self.assertEqual(
                 task["options"]["env"]["PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY"].replace(
                     "\\", "/"
                 ),
-                (ROOT / "scripts").as_posix(),
+                REPO_SCRIPTS.as_posix(),
             )
             clangd_folder = next(
                 (
@@ -1375,14 +1456,12 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             workspace_directory = base / "workspaces"
             project_root = base / "project"
             unified_root = project_root / "ZC_Unified"
-            scripts_directory = base / "scripts"
+            scripts_directory = REPO_SCRIPTS
             generator_path = ROOT.parent / "scripts/vscode/pt_generate-vscode-workspaces.ps1"
             parser_path = scripts_directory / "compdb/pt_ghs_compdb.py"
-            parser_path.parent.mkdir(parents=True)
-            parser_path.write_text("# fixture parser\n", encoding="utf-8")
             (project_root / "ZC_Releases").mkdir(parents=True)
 
-            for folder in ("Shared", "Build", "Scripts"):
+            for folder in ("Shared", "Build", "Scripts", "bazel-out"):
                 (unified_root / folder).mkdir(parents=True, exist_ok=True)
             for series in ("P", "R", "F", "D"):
                 for folder in (
@@ -1391,6 +1470,19 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                     "SIP_Appl",
                 ):
                     (unified_root / folder).mkdir(parents=True, exist_ok=True)
+            raw_database = unified_root / "ZC_R_C0_Appl" / "compile_commands.json"
+            raw_database.write_text(
+                json.dumps(
+                    [
+                        {
+                            "directory": str(raw_database.parent),
+                            "file": "src/main.c",
+                            "arguments": ["ghs.exe", "-c", "src/main.c"],
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
 
             def powershell_literal(value):
                 return "'" + str(value).replace("'", "''") + "'"
@@ -1426,6 +1518,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 text=True,
             )
 
+            refresh_task_environment = None
             for series in ("p", "r", "f", "d"):
                 workspace_path = (
                     workspace_directory
@@ -1438,11 +1531,153 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 self.assertIn("Shared", folder_names)
                 self.assertIn("Build", folder_names)
                 self.assertIn("Scripts", folder_names)
+                self.assertIn("bazel-out", folder_names)
                 self.assertNotIn("Dependencies", folder_names)
                 self.assertNotIn("Testing", folder_names)
+                settings = workspace["settings"]
+                for setting_name in (
+                    "files.exclude",
+                    "files.watcherExclude",
+                    "search.exclude",
+                ):
+                    exclusions = settings[setting_name]
+                    self.assertFalse(
+                        any(
+                            pattern == "**/bazel-out"
+                            or pattern.startswith("**/bazel-out/")
+                            for pattern in exclusions
+                        ),
+                        setting_name,
+                    )
+                    other_project_pattern = (
+                        f"**/ZC_{series.upper()}_C0_Bm"
+                    )
+                    self.assertIn(other_project_pattern, exclusions)
+                    self.assertIn(f"{other_project_pattern}/**", exclusions)
+                    self.assertNotIn(
+                        f"**/ZC_{series.upper()}_C0_Appl", exclusions
+                    )
+                    self.assertNotIn(
+                        f"**/ZC_{series.upper()}_C0_Hsm", exclusions
+                    )
+                clangd_folder = next(
+                    folder
+                    for folder in workspace["folders"]
+                    if folder["name"] == "clangd compile_commands"
+                )
+                expected_clangd_directory = (
+                    workspace_directory
+                    / "compile_commands"
+                    / series
+                    / "ZC_Unified"
+                    / f"ZC_{series.upper()}_C0_Appl"
+                    / "clangd"
+                )
+                actual_clangd_directory = (
+                    workspace_directory / f"zc_{series}" / clangd_folder["path"]
+                )
+                self.assertEqual(
+                    os.path.normcase(os.path.abspath(actual_clangd_directory)),
+                    os.path.normcase(os.path.abspath(expected_clangd_directory)),
+                )
+                self.assertTrue(expected_clangd_directory.is_dir())
+
+                task = next(
+                    item
+                    for item in workspace["tasks"]["tasks"]
+                    if item["label"] == "pt"
+                )
+                task_environment = task["options"]["env"]
+                self.assertEqual(task_environment["PT_SERIES"], series)
+                self.assertEqual(task_environment["PT_PROJECT_SUFFIX"], "Appl")
+                self.assertEqual(
+                    os.path.normcase(
+                        os.path.normpath(
+                            task_environment["PT_PROJECT_ROOT_DIRECTORY"]
+                        )
+                    ),
+                    os.path.normcase(os.path.normpath(str(project_root))),
+                )
+                self.assertEqual(
+                    os.path.normcase(
+                        os.path.normpath(
+                            task_environment["PT_VARIANT_ROOT_DIRECTORY"]
+                        )
+                    ),
+                    os.path.normcase(os.path.normpath(str(unified_root))),
+                )
+                if series == "r":
+                    refresh_task_environment = task_environment
+                    refresh_input = next(
+                        item
+                        for item in workspace["tasks"]["inputs"]
+                        if item["id"] == "ptCommand"
+                    )
+                    self.assertIn(
+                        "pt_refresh-clangd-databases", refresh_input["options"]
+                    )
+                    self.assertEqual(
+                        os.path.normcase(
+                            os.path.normpath(
+                                task_environment["PT_WORKSPACE_DIRECTORY"]
+                            )
+                        ),
+                        os.path.normcase(os.path.normpath(str(workspace_directory))),
+                    )
+
+            self.assertIsNotNone(refresh_task_environment)
+            python_executable = Path(sys.executable)
+            if python_executable.name.lower() != "python.exe":
+                self.skipTest("The clangd refresh task requires python.exe on PATH.")
+            fake_bin = base / "bin"
+            fake_bin.mkdir()
+            shutil.copy2(os.environ["COMSPEC"], fake_bin / "clang.exe")
+            refresh_environment = dict(os.environ)
+            for name, value in refresh_task_environment.items():
+                if name.startswith("PT_"):
+                    refresh_environment[name] = value
+            refresh_environment["PATH"] = os.pathsep.join(
+                (
+                    str(fake_bin),
+                    str(python_executable.parent),
+                    refresh_environment.get("PATH", ""),
+                )
+            )
+            refresh_environment.pop("PYTHONHOME", None)
+            refresh_environment.pop("PYTHONPATH", None)
+            subprocess.run(
+                launcher_command(
+                    REPO_SCRIPTS / "pt", "pt_refresh-clangd-databases"
+                ),
+                env=refresh_environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            database_store = (
+                workspace_directory
+                / "compile_commands"
+                / "r"
+                / "ZC_Unified"
+                / "ZC_R_C0_Appl"
+            )
+            converted_database = database_store / "compile_commands_clangd.json"
+            clangd_database = database_store / "clangd" / "compile_commands.json"
+            self.assertTrue(converted_database.is_file())
+            self.assertEqual(
+                converted_database.read_bytes(), clangd_database.read_bytes()
+            )
+            converted_entry = json.loads(
+                converted_database.read_text(encoding="utf-8")
+            )[0]
+            self.assertEqual(
+                os.path.normcase(converted_entry["arguments"][0]),
+                os.path.normcase(str(fake_bin / "clang.exe")),
+            )
 
     def test_pt_dispatcher_supports_interactive_cancel_and_direct_dispatch(self):
-        dispatcher = ROOT / "scripts/pt"
+        dispatcher = REPO_SCRIPTS / "pt"
         cancelled = subprocess.run(
             [
                 BASH,
@@ -1518,7 +1753,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             ):
                 self.assertEqual(
                     (playground / "scripts" / script).read_bytes(),
-                    (ROOT / "scripts" / script).read_bytes(),
+                    (REPO_SCRIPTS / script).read_bytes(),
                 )
             subprocess.run(
                 [

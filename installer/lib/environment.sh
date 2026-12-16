@@ -8,10 +8,16 @@ pd_quote() {
 }
 
 pd_copy_missing_tree() {
-  local pd_source="$1" pd_destination="$2" pd_file pd_relative
+  local pd_source="$1" pd_destination="$2" pd_file pd_relative pd_exclude
+  shift 2
   [ -d "$pd_source" ] || return 0
   while IFS= read -r -d '' pd_file; do
     pd_relative="${pd_file#"$pd_source"/}"
+    for pd_exclude in "$@"; do
+      case "$pd_relative" in
+        $pd_exclude|$pd_exclude/*) continue 2 ;;
+      esac
+    done
     [ ! -e "$pd_destination/$pd_relative" ] && [ ! -L "$pd_destination/$pd_relative" ] || continue
     mkdir -p "$(dirname -- "$pd_destination/$pd_relative")"
     cp "$pd_file" "$pd_destination/$pd_relative"
@@ -20,7 +26,8 @@ pd_copy_missing_tree() {
 
 pd_seed_scripts() {
   local pd_repository="${PD_DIR:-$_PD_ENVIRONMENT_DIR/..}"
-  pd_copy_missing_tree "$pd_repository/scripts" "$PD_ROOT/scripts"
+  pd_copy_missing_tree "$pd_repository/../scripts" "$PD_ROOT/scripts" \
+    'vscode/compile_commands' 'vscode/zc_*'
 }
 
 pd_seed_templates() {

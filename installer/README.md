@@ -300,6 +300,7 @@ branch while offline.
 
 ```text
 personal-tools/
+  scripts/                       personal scripts and command tools
   installer/                     installer, libraries, locks, templates, tests and guide
   output/                         generated output; ignored by Git
     configure-paths.ps1          Windows Yazi runtime helper
@@ -332,14 +333,17 @@ The installer copies templates into `output\templates` and then into
 locations. To change an existing configuration, edit it or explicitly merge a
 newer template.
 
-`installer/scripts` is copied into `output/scripts` without overwriting
-existing files. Script commands use the `pt_` prefix (the dispatcher is `pt`);
+`scripts` is copied into `output/scripts` without overwriting existing files.
+Script commands use the `pt_` prefix (the dispatcher is `pt`);
 test modules keep the `test_pt_` naming convention. After activation, run `pt`
 to choose a script interactively, `pt --list` to see the available commands, or
 `pt pt_init_common` to use the shared ZC manifest remote. The generated ZC VS
 Code workspaces expose the same dispatcher as a `pt` task running in d_t Bash.
 The `compdb` helpers include `pt_ghs_compdb.py`, so GHS compile database
 conversion no longer depends on a separate parser checkout.
+To remove stale Git index locks below a directory, preview with
+`.\scripts\pt_remove-git-index-locks.ps1 -Path C:\work -WhatIf`, then rerun
+without `-WhatIf`. Run it only when no Git operation is active.
 
 `pt_init` preserves its configured per-variant manifest selection.
 `pt_init_common` uses

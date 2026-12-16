@@ -338,7 +338,7 @@ if ($ptCommandOptions -contains 'pt_init_common') {
 $resetScriptMsysPath = '/' + $resetScriptPath.Substring(0, 1).ToLowerInvariant() + $resetScriptPath.Substring(2).Replace('\', '/')
 $initScriptPathLiteral = ConvertTo-PowerShellLiteral $initScriptPath
 $resetScriptMsysPathLiteral = ConvertTo-PowerShellLiteral $resetScriptMsysPath
-$commonFolders = @('Shared', 'Dependencies', 'Build', 'Scripts', 'Testing')
+$commonFolders = @('Shared', 'Dependencies', 'Build', 'Scripts', 'Testing', 'bazel-out')
 $definitions = @(
     @{
         ProjectSuffix = 'Appl'
@@ -444,7 +444,8 @@ foreach ($variantRootSelection in $selectedVariantRoots) {
             if (-not $seenFolders.Add($relativeFolder)) { continue }
             $folderPath = Join-Path $projectRoot $relativeFolder
             if (-not (Test-Path -LiteralPath $folderPath -PathType Container)) {
-                if ($variantRootSelection.IsUnifiedRoot -and ($commonFolders -contains $relativeFolder)) {
+                if ($commonFolders -contains $relativeFolder -and
+                    ($variantRootSelection.IsUnifiedRoot -or $relativeFolder -eq 'bazel-out')) {
                     continue
                 }
                 throw "Workspace dependency is missing: $folderPath"
@@ -607,19 +608,14 @@ if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }
             }
         }
         $filesExclude = [ordered]@{
-            '**/bazel-out' = $true
-            '**/bazel-out/**' = $true
             '**/external' = $true
             '**/external/**' = $true
         }
         $searchExclude = [ordered]@{
-            '**/bazel-out' = $true
-            '**/bazel-out/**' = $true
             '**/external' = $true
             '**/external/**' = $true
         }
         $watcherExclude = [ordered]@{
-            '**/bazel-out/**' = $true
             '**/external/**' = $true
         }
         foreach ($excludePattern in $cacheAndLobsExcludePatterns) {
@@ -650,6 +646,14 @@ if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }
                 $watcherExclude[$folderPattern] = $true
                 $watcherExclude["$folderPattern/**"] = $true
             }
+            $otherProjectFolder = $prefix + $otherDefinition.ProjectSuffix
+            $otherProjectPattern = "**/$otherProjectFolder"
+            $filesExclude[$otherProjectPattern] = $true
+            $filesExclude["$otherProjectPattern/**"] = $true
+            $searchExclude[$otherProjectPattern] = $true
+            $searchExclude["$otherProjectPattern/**"] = $true
+            $watcherExclude[$otherProjectPattern] = $true
+            $watcherExclude["$otherProjectPattern/**"] = $true
         }
         $settings = [ordered]@{
             'C_Cpp.default.compileCommands' = $compileCommands
