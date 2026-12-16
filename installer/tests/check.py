@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import tarfile
+import types
 import zipfile
 import sys
 import unittest
@@ -353,6 +354,22 @@ class RepoInitChecks(unittest.TestCase):
             None,
             "zc_d_c0.xml",
         )
+
+    def test_common_init_uses_the_shared_manifest_for_every_variant(self):
+        fake_init = types.ModuleType("pt_init")
+        fake_init.main = mock.Mock(return_value=17)
+        with mock.patch.dict(sys.modules, {"pt_init": fake_init}):
+            common_init = runpy.run_path(ROOT / "scripts/init/pt_init_common.py")
+            self.assertEqual(common_init["main"](), 17)
+
+        self.assertEqual(
+            fake_init.VARIANT_MANIFEST_URLS,
+            {
+                variant: "https://git.swf.i.mercedes-benz.com/yangtze/zc/manifests"
+                for variant in ("p", "r", "f", "d")
+            },
+        )
+        fake_init.main.assert_called_once_with()
 
     def test_main_prompts_for_matching_manifest_remote_when_variant_is_missing(self):
         initialize = mock.Mock(return_value=0)
@@ -1088,7 +1105,7 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
         scripts = ROOT / "scripts"
         unprefixed = []
         for path in scripts.rglob("*"):
-            if not path.is_file() or path.suffix not in {".cmd", ".py", ".sh"}:
+            if not path.is_file() or path.suffix not in {".cmd", ".py", ".ps1", ".sh"}:
                 continue
             name = path.name
             if name in {"__init__.py", "__main__.py"}:
@@ -1099,6 +1116,67 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
             elif not name.startswith("pt_"):
                 unprefixed.append(path.relative_to(scripts).as_posix())
         self.assertEqual(unprefixed, [])
+        self.assertTrue((scripts / "pt").is_file())
+
+        catalog = scripts / "pt.commands.tsv"
+        self.assertTrue(catalog.is_file())
+        for line in catalog.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                continue
+            command_id, _label, runner, target = line.split("\t", 3)
+            if runner == "builtin":
+                continue
+            self.assertTrue(command_id.startswith("pt_"), command_id)
+            self.assertTrue((scripts / target).is_file(), target)
+
+    def test_pt_dispatcher_supports_interactive_cancel_and_direct_dispatch(self):
+        dispatcher = ROOT / "scripts/pt"
+        cancelled = subprocess.run(
+            [
+                BASH,
+                "-c",
+                'printf "q\\n" | bash "$1"',
+                "check",
+                shell_path(dispatcher),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=True,
+        )
+        self.assertIn("Select a command number or name", cancelled.stdout)
+        self.assertIn("pt_init_common", cancelled.stdout)
+
+        with tempfile.TemporaryDirectory(prefix=".check-pt-dispatch-", dir=ROOT) as directory:
+            scripts = Path(directory)
+            fixture_dispatcher = scripts / "pt"
+            shutil.copy2(dispatcher, fixture_dispatcher)
+            (scripts / "pt.commands.tsv").write_text(
+                "# command\tdescription\trunner\ttarget\n"
+                "pt_echo\tEcho arguments\tbash\tpt_echo.sh\n"
+                "pt_reset\tReset fixture\tbash\tpt_echo.sh\n",
+                encoding="utf-8",
+            )
+            (scripts / "pt_echo.sh").write_text(
+                'printf "%s\\n" "$@"\n',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                launcher_command(fixture_dispatcher, "pt_echo", "argument with spaces"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(result.stdout, "argument with spaces\n")
+            reset_result = subprocess.run(
+                launcher_command(fixture_dispatcher, "reset", "--include-ignored"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(reset_result.stdout, "--include-ignored\n")
 
     def test_repo_init_scripts_are_seeded(self):
         with tempfile.TemporaryDirectory(prefix=".check-repo-init-seed-", dir=ROOT) as directory:
@@ -1116,12 +1194,29 @@ pd_write_launcher wezterm "$PD_ROOT/install/wezterm/bin/wezterm"
                 "init/pt_init.py",
                 "init/pt_init.cmd",
                 "init/pt_init.sh",
+                "init/pt_init_common.py",
+                "init/pt_init_common.cmd",
+                "init/pt_init_common.sh",
                 "reset/pt_reset.sh",
+                "pt",
+                "pt.commands.tsv",
+                "pt_generate-vscode-workspaces.ps1",
+                "pt_refresh-clangd-databases.ps1",
             ):
                 self.assertEqual(
                     (playground / "scripts" / script).read_bytes(),
                     (ROOT / "scripts" / script).read_bytes(),
                 )
+            subprocess.run(
+                [
+                    BASH,
+                    "-c",
+                    'test -x "$1"',
+                    "check",
+                    shell_path(playground / "scripts/pt"),
+                ],
+                check=True,
+            )
             self.assertFalse((playground / "scripts/__pycache__").exists())
 
     def test_yazi_empty_cwd_file_does_not_convert_empty_path(self):

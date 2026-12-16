@@ -290,8 +290,12 @@ personal-tools/
     bin/                         managed/external tool launchers
       wezterm/                   WezTerm and d_t launchers
     scripts/                     personal scripts (pt_ command prefix)
+      pt                          interactive script dispatcher
+      pt.commands.tsv             dispatcher and VS Code task catalog
+      pt_generate-vscode-workspaces.ps1
+      pt_refresh-clangd-databases.ps1
       gitlab-tools/               GitLab CLI scripts
-      init/                       repo manifest initializer (pt_init.cmd, pt_init.sh, pt_init.py)
+      init/                       repo manifest initializers
       reset/                      repo-client cleanup helper (pt_reset.sh)
     install/                     portable applications and private runtimes
       msys2/                     Windows runtime and selected libraries
@@ -310,16 +314,23 @@ locations. To change an existing configuration, edit it or explicitly merge a
 newer template.
 
 `installer/scripts` is copied into `output/scripts` without overwriting
-existing files. Runnable personal scripts use the `pt_` prefix; test modules
-keep the `test_pt_` naming convention. Run `pt_init.cmd` from PowerShell/CMD
-after activation, or run `bash "$PD_PLAYGROUND_ROOT/scripts/init/pt_init.sh"`
-from Bash after activation,
-with the intended workspace as the current directory. It discovers the
-For variants other than D, it discovers the manifest remote from a nearby
-initialized `zc_<variant>` workspace. Variant D uses
-`https://git.swf.i.mercedes-benz.com/yangtze/zc/zc_d/manifests.git`. It lists
-remote branches and tags with one `git ls-remote`, and fetches only the latest
-50 commits with blob filtering when supported by the server.
+existing files. Script commands use the `pt_` prefix (the dispatcher is `pt`);
+test modules keep the `test_pt_` naming convention. After activation, run `pt`
+to choose a script interactively, `pt --list` to see the available commands, or
+`pt pt_init_common` to use the shared ZC manifest remote. The generated ZC VS
+Code workspaces expose the same dispatcher as a `pt` task running in d_t Bash.
+
+`pt_init` preserves its configured per-variant manifest selection.
+`pt_init_common` uses
+`https://git.swf.i.mercedes-benz.com/yangtze/zc/manifests` for variants P, R,
+F, and D while keeping the same interactive variant, branch, tag, commit, and
+manifest-validation flow. The initializer discovers the repo-tool launcher
+from a nearby initialized workspace or `PATH`, and uses the intended workspace
+as its current directory. `pt_init` discovers the manifest remote from a nearby
+initialized `zc_<variant>` workspace for variants other than D; variant D uses
+`https://git.swf.i.mercedes-benz.com/yangtze/zc/zc_d/manifests.git`. Both
+initializers list remote branches and tags with one `git ls-remote`, and fetch
+only the latest 50 commits with blob filtering when supported by the server.
 Before initialization, it verifies that the selected revision contains the
 variant manifest and offers recovery options if it does not.
 For a fresh client, it seeds `.repo/repo` locally from the nearby configured

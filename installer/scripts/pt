@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+set -eu
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+playground_root="$(CDPATH= cd -- "$script_dir/.." && pwd)"
+if [ -z "${PD_PLAYGROUND_ROOT:-}" ] &&
+   [ -r "$playground_root/config/shell/env.sh" ]; then
+  . "$playground_root/config/shell/env.sh" || exit 1
+fi
+if [ -z "${PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY:-}" ] &&
+   command -v cygpath >/dev/null 2>&1; then
+  PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY="$(cygpath -aw "$script_dir")" || exit 1
+  export PT_PERSONAL_TOOLS_SCRIPTS_DIRECTORY
+fi
+if [ -z "${PT_WORKSPACE_DIRECTORY:-}" ]; then
+  search_root="$script_dir"
+  while [ -n "$search_root" ]; do
+    if [ -d "$search_root/vs_code_workspaces" ]; then
+      if command -v cygpath >/dev/null 2>&1; then
+        PT_WORKSPACE_DIRECTORY="$(cygpath -aw "$search_root/vs_code_workspaces")" || exit 1
+        export PT_WORKSPACE_DIRECTORY
+      fi
+      break
+    fi
+    parent="${search_root%/*}"
+    [ "$parent" != "$search_root" ] || break
+    search_root="$parent"
+  done
+fi
+
+catalog="$script_dir/pt.commands.tsv"
+if [ ! -r "$catalog" ]; then
+  printf 'pt: command catalog is missing: %s\n' "$catalog" >&2
+  exit 1
+fi
+
+command_ids=()
+command_labels=()
+command_runners=()
+command_targets=()
+while IFS=$'\t' read -r command_id command_label command_runner command_target ||
+  [ -n "${command_id:-}" ]; do
+  command_id="${command_id%$'\r'}"
+  command_target="${command_target%$'\r'}"
+  case "$command_id" in
+    ''|\#*) continue ;;
+  esac
+  if [ "$command_runner" != builtin ] &&
+     [ ! -f "$script_dir/$command_target" ]; then
+    continue
+  fi
+  command_ids+=("$command_id")
+  command_labels+=("$command_label")
+  command_runners+=("$command_runner")
+  command_targets+=("$command_target")
+done < "$catalog"
+
+if [ "${#command_ids[@]}" -eq 0 ]; then
+  printf 'pt: no runnable scripts were found under %s\n' "$script_dir" >&2
+  exit 1
+fi
+
+show_commands() {
+  local index
+  printf '%s\n' 'Available Personal Tools commands:'
+  for ((index = 0; index < ${#command_ids[@]}; index++)); do
+    printf '  %-38s %s\n' "${command_ids[index]}" "${command_labels[index]}"
+  done
+}
+
+selected_command=
+select_command() {
+  local index selection
+  while true; do
+    show_commands
+    printf '%s' 'Select a command number or name (q to cancel): '
+    if ! IFS= read -r selection; then
+      printf '\npt: no selection was received.\n' >&2
+      return 1
+    fi
+    case "$selection" in
+      q|Q|quit|cancel) return 2 ;;
+      '' ) printf '%s\n' 'Choose a command or q to cancel.' >&2; continue ;;
+    esac
+    if [[ "$selection" =~ ^[0-9]+$ ]]; then
+      index=$((10#$selection - 1))
+      if [ "$index" -ge 0 ] && [ "$index" -lt "${#command_ids[@]}" ]; then
+        selected_command="${command_ids[index]}"
+        return 0
+      fi
+      printf '%s\n' 'Choose a number shown in the list.' >&2
+      continue
+    fi
+    for ((index = 0; index < ${#command_ids[@]}; index++)); do
+      if [ "$selection" = "${command_ids[index]}" ]; then
+        selected_command="$selection"
+        return 0
+      fi
+    done
+    printf 'pt: unknown command: %s\n' "$selection" >&2
+  done
+}
+
+python_command() {
+  if command -v python3 >/dev/null 2>&1; then
+    command -v python3
+  elif command -v python >/dev/null 2>&1; then
+    command -v python
+  else
+    printf '%s\n' 'pt: Python 3 was not found on PATH.' >&2
+    return 127
+  fi
+}
+
+powershell_command() {
+  if command -v powershell.exe >/dev/null 2>&1; then
+    command -v powershell.exe
+  elif command -v powershell >/dev/null 2>&1; then
+    command -v powershell
+  elif command -v pwsh >/dev/null 2>&1; then
+    command -v pwsh
+  else
+    printf '%s\n' 'pt: PowerShell was not found on PATH.' >&2
+    return 127
+  fi
+}
+
+run_powershell_script() {
+  local powershell script_path
+  powershell="$(powershell_command)" || return $?
+  script_path="$1"
+  shift
+  if command -v cygpath >/dev/null 2>&1; then
+    script_path="$(cygpath -aw "$script_path")" || return $?
+  fi
+  if [[ "${powershell##*/}" == pwsh ]]; then
+    exec "$powershell" -NoLogo -NoProfile -File "$script_path" "$@"
+  fi
+  exec "$powershell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$script_path" "$@"
+}
+
+run_ghs_cc() {
+  local target
+  if [ -z "${PT_PROJECT_SUFFIX:-}" ]; then
+    printf '%s\n' 'pt: ghs-cc requires a ZC VS Code workspace task context.' >&2
+    return 2
+  fi
+  target="$(printf '%s' "$PT_PROJECT_SUFFIX" | tr '[:upper:]' '[:lower:]')"
+  zc bazel "$target" refresh-cc-json
+}
+
+run_clangd_cc() {
+  local missing
+  for missing in PT_SERIES PT_PROJECT_SUFFIX PT_PROJECT_ROOT_DIRECTORY \
+    PT_VARIANT_ROOT_DIRECTORY PT_WORKSPACE_DIRECTORY PT_PARSER_PATH; do
+    if [ -z "${!missing:-}" ]; then
+      printf 'pt: clangd-cc requires %s from a ZC VS Code workspace task.\n' "$missing" >&2
+      return 2
+    fi
+  done
+  run_powershell_script "$script_dir/pt_refresh-clangd-databases.ps1" \
+    -RequireExisting \
+    -Series "$PT_SERIES" \
+    -Projects "$PT_PROJECT_SUFFIX" \
+    -WorkspaceDirectory "$PT_WORKSPACE_DIRECTORY" \
+    -ProjectRootDirectory "$PT_PROJECT_ROOT_DIRECTORY" \
+    -VariantRootDirectory "$PT_VARIANT_ROOT_DIRECTORY" \
+    -ParserPath "$PT_PARSER_PATH"
+}
+
+run_builtin() {
+  case "$1" in
+    ghs-cc)
+      run_ghs_cc ;;
+    clangd-cc)
+      run_clangd_cc ;;
+    full-cc)
+      run_ghs_cc || return $?
+      run_clangd_cc ;;
+    *)
+      printf 'pt: unsupported built-in command: %s\n' "$1" >&2
+      return 2 ;;
+  esac
+}
+
+requested_command=
+case "${1:-}" in
+  --help|-h|help)
+    printf '%s\n' 'Usage: pt [--list | <script-name> [args...]]'
+    printf '%s\n' 'Run pt without arguments to choose a script interactively.'
+    show_commands
+    exit 0 ;;
+  --list|list)
+    [ "$#" -eq 1 ] || { printf '%s\n' 'pt: --list does not accept arguments.' >&2; exit 2; }
+    show_commands
+    exit 0 ;;
+  '')
+    select_command || {
+      selection_status=$?
+      [ "$selection_status" -eq 2 ] && exit 0
+      exit "$selection_status"
+    }
+    requested_command="$selected_command" ;;
+  *)
+    requested_command="$1"
+    shift ;;
+esac
+
+case "$requested_command" in
+  init|repo-init) requested_command=pt_init ;;
+  init-common|repo-init-common|shared-init) requested_command=pt_init_common ;;
+  reset|repo-reset) requested_command=pt_reset ;;
+  generate-vscode-workspaces) requested_command=pt_generate-vscode-workspaces ;;
+  refresh-clangd-databases) requested_command=pt_refresh-clangd-databases ;;
+  gitlab-*) requested_command="pt_${requested_command//-/_}" ;;
+esac
+
+selected_index=-1
+for ((index = 0; index < ${#command_ids[@]}; index++)); do
+  if [ "$requested_command" = "${command_ids[index]}" ]; then
+    selected_index=$index
+    break
+  fi
+done
+if [ "$selected_index" -lt 0 ]; then
+  printf 'pt: unknown command: %s\n' "$requested_command" >&2
+  printf '%s\n' 'Run pt --list to see available commands.' >&2
+  exit 2
+fi
+
+script_path="$script_dir/${command_targets[selected_index]}"
+case "${command_runners[selected_index]}" in
+  bash)
+    exec bash "$script_path" "$@" ;;
+  python)
+    python="$(python_command)" || exit $?
+    exec "$python" "$script_path" "$@" ;;
+  powershell)
+    run_powershell_script "$script_path" "$@" ;;
+  builtin)
+    run_builtin "${command_targets[selected_index]}" "$@" ;;
+  *)
+    printf 'pt: unsupported runner for %s: %s\n' \
+      "$requested_command" "${command_runners[selected_index]}" >&2
+    exit 2 ;;
+esac
