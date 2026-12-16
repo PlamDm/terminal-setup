@@ -33,7 +33,8 @@ try {
     if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
     foreach ($name in @('Invoke-Checked', 'Get-GitHubRelease', 'Save-Asset', 'Find-InstalledTool',
         'Get-PDCommandGroup', 'Get-PDManagedPathEntries', 'Install-ZipTool',
-        'Write-WindowsLaunchers', 'Configure-Btop', 'Install-Msys2', 'Test-PDSelected')) {
+        'Write-WindowsLaunchers', 'Write-PDNativeWindowsCommandManifest', 'Configure-Btop',
+        'Install-Msys2', 'Test-Msys2Installation', 'Test-PDSelected')) {
         $function = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
@@ -288,6 +289,53 @@ try {
             -not $extensionCalls[0].Arguments.Contains('--user-data-dir') -or
             -not $extensionCalls[0].Arguments.Contains('--extensions-dir')) {
             throw 'VS Code did not install only the missing default extension into portable data.'
+        }
+
+        $previousFzf = [Environment]::GetEnvironmentVariable('PD_FZF_EXE', 'Process')
+        $previousBtop = [Environment]::GetEnvironmentVariable('PD_BTOP_EXE', 'Process')
+        try {
+            $fzf = Join-Path $installRoot 'fzf\fixture\fzf.exe'
+            $btop = Join-Path $installRoot 'btop\fixture\btop.exe'
+            foreach ($path in @($fzf, $btop)) {
+                [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+                [IO.File]::WriteAllText($path, 'native fixture')
+            }
+            [IO.Directory]::CreateDirectory((Join-Path $binDirectory 'code')) | Out-Null
+            [IO.File]::WriteAllText(
+                (Join-Path $binDirectory 'code\code.cmd'),
+                "@echo off`r`nrem Managed by terminal-setup.`r`n"
+            )
+            [IO.File]::WriteAllText(
+                (Join-Path $stateDirectory 'windows-commands.tsv'),
+                "code`tinstall/vscode/Code.exe`nnotepad++`tinstall/notepad++/notepad++.exe`n"
+            )
+            $env:PD_FZF_EXE = $fzf
+            $env:PD_BTOP_EXE = $btop
+            $selectedTools = @('fzf', 'btop')
+            Write-PDNativeWindowsCommandManifest
+            $nativeManifest = [IO.File]::ReadAllText((Join-Path $stateDirectory 'windows-commands.tsv'))
+            if ($nativeManifest -match '(?m)^code\t' -or
+                -not $nativeManifest.Contains("fzf`t") -or
+                -not $nativeManifest.Contains("btop`t") -or
+                -not $nativeManifest.Contains("notepad++`t")) {
+                throw 'The native-only manifest did not replace selected commands and preserve unselected ones.'
+            }
+            if (Test-Path -LiteralPath (Join-Path $binDirectory 'code\code.cmd')) {
+                throw 'The obsolete managed Code launcher was not removed.'
+            }
+            if (Test-Path -LiteralPath $msysRoot) {
+                throw 'The native-only fixture unexpectedly created an MSYS2 runtime.'
+            }
+            Write-WindowsLaunchers
+            foreach ($launcher in @('fzf\fzf.cmd', 'btop\btop.cmd')) {
+                $launcherText = [IO.File]::ReadAllText((Join-Path $binDirectory $launcher))
+                if ($launcherText.Contains('PD_MSYS2_ROOT') -or $launcherText.Contains('MSYSTEM=')) {
+                    throw "The native-only launcher contains MSYS2 settings: $launcher"
+                }
+            }
+        } finally {
+            [Environment]::SetEnvironmentVariable('PD_FZF_EXE', $previousFzf, 'Process')
+            [Environment]::SetEnvironmentVariable('PD_BTOP_EXE', $previousBtop, 'Process')
         }
     } finally {
         Set-Item Function:Get-PDPackage -Value $originalGetPDPackage

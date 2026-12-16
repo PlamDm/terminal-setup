@@ -259,11 +259,17 @@ function Show-PDInstallDirectoryPicker {
 }
 
 function Show-PDMSYS2ChoiceMenu {
-    param([string] $PrivateRoot, [switch] $AllowInstall)
+    param([string] $PrivateRoot, [switch] $AllowInstall, [switch] $AllowSkip)
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
         throw 'Interactive MSYS2 selection requires a terminal.'
     }
     $choices = New-Object 'System.Collections.Generic.List[object]'
+    if ($AllowSkip) {
+        $choices.Add([pscustomobject]@{
+            Id = 'skip'
+            Label = 'Skip MSYS2; omit dependent tools and continue with native tools'
+        })
+    }
     if ($AllowInstall) {
         $choices.Add([pscustomobject]@{
             Id = 'private'
@@ -280,7 +286,7 @@ function Show-PDMSYS2ChoiceMenu {
         [Console]::CursorVisible = $false
         while ($true) {
             [Console]::Clear()
-            [Console]::WriteLine('Choose how to provide MSYS2 (arrows navigate; Enter selects; Esc cancels)')
+            [Console]::WriteLine('Choose how to provide MSYS2 (Skip is first; arrows move; Enter selects; Esc cancels)')
             [Console]::WriteLine('Reused MSYS2 defaults to read-only; existing packages are never upgraded automatically.')
             [Console]::WriteLine()
             for ($choiceIndex = 0; $choiceIndex -lt $choices.Count; $choiceIndex++) {

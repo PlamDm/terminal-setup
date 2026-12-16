@@ -65,6 +65,10 @@ Assert ($vscodePlan.Contains('Selected tools and dependencies: vscode') -and
     $vscodePlan.Contains('PATH, profiles, environment variables, and shell launchers unchanged') -and
     -not $vscodePlan.Contains('Use private MSYS2')) `
     'The VS Code-only install did not skip MSYS2 and shell activation.'
+$nativePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -Tools fzf,btop,notepadpp 2>&1
+Assert ($LASTEXITCODE -eq 0 -and ($nativePreview -join "`n").Contains('Skip MSYS2')) `
+    'Native-only tool selections did not skip MSYS2.'
 $devPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -RustifiedGitDev 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit development dry run failed.'
@@ -139,7 +143,20 @@ $toolMenuIndex = $installerText.IndexOf('Show-PDToolSelectionMenu', [StringCompa
 $msysMenuIndex = $installerText.IndexOf('Show-PDMSYS2ChoiceMenu', [StringComparison]::Ordinal)
 Assert ($toolMenuIndex -ge 0 -and $msysMenuIndex -gt $toolMenuIndex) `
     'The interactive MSYS2 prompt appears before the tool selection.'
-foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools', 'Test-PDVSCodeOnlySelection')) {
+Assert ($installerText.Contains('-AllowSkip')) `
+    'The interactive MSYS2 prompt does not offer a skip choice.'
+$msysMenuAst = [Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $repository 'lib\interactive.ps1'), [ref]$null, [ref]$null)
+$msysMenuFunction = $msysMenuAst.Find({ param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Show-PDMSYS2ChoiceMenu'
+}, $true)
+Assert ($msysMenuFunction.Extent.Text.Contains("Id = 'skip'")) `
+    'The MSYS2 menu does not include a Skip choice.'
+foreach ($name in @(
+    'Test-PDSelected', 'Resolve-PDSelectedTools', 'Test-PDVSCodeOnlySelection',
+    'Test-PDNeedsMsys2', 'Remove-PDMSYS2DependentTools'
+)) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
@@ -175,6 +192,19 @@ Assert (-not (Test-PDVSCodeOnlySelection -SelectedTools @('vscode', 'yazi'))) `
     'A selection with Yazi incorrectly skipped MSYS2.'
 Assert (-not (Test-PDVSCodeOnlySelection -SelectedTools @('vscode') -Profile 'dt-shell')) `
     'The d_t profile incorrectly skipped its read-only MSYS2 integration.'
+$nativeTools = @('vscode', 'fzf', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex')
+Assert (-not (Test-PDNeedsMsys2 -SelectedTools $nativeTools)) `
+    'Native Windows tools incorrectly required MSYS2.'
+Assert (Test-PDNeedsMsys2 -SelectedTools @('bash')) `
+    'Bash did not request MSYS2.'
+Assert (Test-PDNeedsMsys2 -SelectedTools @('vscode') -Profile 'dt-shell') `
+    'The d_t profile did not preserve its MSYS2 requirement.'
+$skipSelection = Remove-PDMSYS2DependentTools -SelectedTools @(
+    'bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm', 'vscode', 'fzf'
+)
+Assert ((($skipSelection.SelectedTools -join ',') -ceq 'vscode,fzf') -and
+    @($skipSelection.SkippedTools).Count -eq 6) `
+    'Skipping MSYS2 did not retain the native tools and skip dependent tools.'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('terminal-interactive-' + [Guid]::NewGuid().ToString('N'))
 $externalMsys = Join-Path ([IO.Path]::GetTempPath()) ('terminal-external-msys-' + [Guid]::NewGuid().ToString('N'))

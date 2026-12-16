@@ -58,13 +58,13 @@ Usage: install.ps1 [options]
 
 Windows default: install prebuilt Yazi, fzf, btop, RustifiedGit and VS Code.
 VS Code stays in bin\vs_code with portable data and extensions, outside PATH.
-Selecting only vscode skips MSYS2 and shell setup.
+Selections using only native Windows tools skip MSYS2 and Bash setup.
 Output defaults to the repository's output folder.
 
   -Tools LIST             Select comma-separated tool IDs.
   -Profile dt-shell       Reuse d_t MSYS2 read-only; generate activate-dt.sh.
   -DevToolsRoot DIR       Select the d_t root for -Profile dt-shell.
-  -WithYaziHelpers        Install optional Yazi MSYS2 preview/search helpers.
+  -WithYaziHelpers        Install optional Yazi preview/search packages in private MSYS2.
   -Interactive            Choose the root and tools; choose MSYS2 after tools.
   -OnlyCodex              Install only Codex.
   -RustifiedGitDev        Prepare a RustifiedGit source/development checkout.
@@ -205,6 +205,22 @@ function Test-PDVSCodeOnlySelection {
     param([string[]] $SelectedTools, [switch] $OnlyCodex, [string] $Profile)
     return -not $OnlyCodex -and $Profile -ine 'dt-shell' -and
         $SelectedTools.Count -eq 1 -and $SelectedTools[0] -ceq 'vscode'
+}
+function Test-PDNeedsMsys2 {
+    param([string[]] $SelectedTools, [switch] $OnlyCodex, [string] $Profile)
+    if ($Profile -ieq 'dt-shell') { return $true }
+    if ($OnlyCodex) { return $false }
+    return @($SelectedTools | Where-Object {
+        $_ -in @('bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm')
+    }).Count -gt 0
+}
+function Remove-PDMSYS2DependentTools {
+    param([string[]] $SelectedTools)
+    $msysTools = @('bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm')
+    return [pscustomobject]@{
+        SelectedTools = @($SelectedTools | Where-Object { $_ -notin $msysTools })
+        SkippedTools = @($SelectedTools | Where-Object { $_ -in $msysTools })
+    }
 }
 function Copy-PDWindowsRuntimeHelpers {
     foreach ($file in @('configure-paths.ps1', 'set-yazi-config-home.cmd')) {
@@ -575,6 +591,55 @@ public static class PdFileIdentity {
     # The portable release links its C++ runtime statically.
     Invoke-Checked -Program $Executable -Arguments @('--version')
 }
+function Write-PDNativeWindowsCommandManifest {
+    $targets = [ordered]@{}
+    if (Test-PDSelected 'btop') { $targets['btop'] = $env:PD_BTOP_EXE }
+    if (Test-PDSelected 'fzf') { $targets['fzf'] = $env:PD_FZF_EXE }
+    if (Test-PDSelected 'copilot') { $targets['copilot'] = $env:PD_COPILOT_EXE }
+    if (Test-PDSelected 'pwsh') { $targets['pwsh'] = $env:PD_PWSH_EXE }
+    if (Test-PDSelected 'notepadpp') { $targets['notepad++'] = $env:PD_NOTEPAD_EXE }
+    if (Test-PDSelected 'codex') { $targets['codex'] = Join-Path $installRoot 'codex\bin\codex.exe' }
+
+    $stateDirectory = Join-Path $PlaygroundRoot 'state'
+    $manifest = Join-Path $stateDirectory 'windows-commands.tsv'
+    $replacedCommands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    [void]$replacedCommands.Add('code')
+    foreach ($name in $targets.Keys) { [void]$replacedCommands.Add($name) }
+    $lines = [Collections.Generic.List[string]]::new()
+    if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+        foreach ($line in [IO.File]::ReadAllLines($manifest)) {
+            $parts = $line.Split([char]9, 2)
+            if ($parts.Count -eq 2 -and $replacedCommands.Contains($parts[0])) { continue }
+            $lines.Add($line)
+        }
+    }
+
+    $rootPrefix = [IO.Path]::GetFullPath($PlaygroundRoot).TrimEnd('\', '/') + '\'
+    foreach ($name in $targets.Keys) {
+        $target = [string]$targets[$name]
+        if (-not $target -or -not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            throw "The selected native tool has no installed executable: $name"
+        }
+        $target = [IO.Path]::GetFullPath($target)
+        if ($target.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $target = $target.Substring($rootPrefix.Length).Replace('\', '/')
+        }
+        $lines.Add($name + "`t" + $target)
+    }
+    [IO.Directory]::CreateDirectory($stateDirectory) | Out-Null
+    [IO.File]::WriteAllLines($manifest, $lines.ToArray(), [Text.Encoding]::ASCII)
+
+    foreach ($relative in @('bin\code\code.cmd', 'bin\code.cmd', 'bin\code\code', 'bin\code')) {
+        $path = Join-Path $PlaygroundRoot $relative
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $content = [IO.File]::ReadAllText($path)
+        if ($content.Contains('rem Managed by terminal-setup.') -or
+            $content.Contains('# Managed playground launcher.')) {
+            Remove-Item -LiteralPath $path -Force
+        }
+    }
+}
+
 function Write-WindowsLaunchers {
     $manifest = Join-Path $PlaygroundRoot 'state\windows-commands.tsv'
     $commandLines = [IO.File]::ReadAllLines($manifest)
@@ -590,16 +655,21 @@ function Write-WindowsLaunchers {
     $launcherGroupPaths = @($launcherGroups.Values | Where-Object {
         $_ -notin @('code', 'vs_code')
     } | Sort-Object -Unique | ForEach-Object { Join-Path $binDirectory $_ })
+    $launcherMsysAvailable = Test-Msys2Installation -Path $launcherMsysRoot
     $msystem = if (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'ucrt64\bin')) {
         'UCRT64'
     } elseif (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'mingw64\bin')) {
         'MINGW64'
     } else { 'MSYS2' }
-    $launcherSearchPath = (@($managedPathEntries + $launcherGroupPaths + @(
-        (Join-Path $launcherMsysRoot 'ucrt64\bin'),
-        (Join-Path $launcherMsysRoot 'mingw64\bin'),
-        (Join-Path $launcherMsysRoot 'usr\bin')
-    ) | Select-Object -Unique) -join ';')
+    $launcherMsysPaths = if ($launcherMsysAvailable) {
+        @(
+            (Join-Path $launcherMsysRoot 'ucrt64\bin'),
+            (Join-Path $launcherMsysRoot 'mingw64\bin'),
+            (Join-Path $launcherMsysRoot 'usr\bin')
+        )
+    } else { @() }
+    $launcherSearchPath = (@($managedPathEntries + $launcherGroupPaths + $launcherMsysPaths |
+        Select-Object -Unique) -join ';')
     $hasWezTerm = @($commandLines | ForEach-Object {
         $parts = $_.Split([char]9, 2)
         if ($parts.Count -eq 2 -and $parts[0] -ceq 'wezterm') { $_ }
@@ -680,11 +750,17 @@ function Write-WindowsLaunchers {
                 throw "Refusing to overwrite an existing user launcher: $launcherFile"
             }
         }
-        $lines = @(
-            '@echo off', 'setlocal', ('set "MSYSTEM=' + $msystem + '"'),
-            'set "CHERE_INVOKING=1"', 'set "MSYS2_PATH_TYPE=inherit"',
+        $lines = @('@echo off', 'setlocal')
+        if ($launcherMsysAvailable) {
+            $lines += @(
+                ('set "MSYSTEM=' + $msystem + '"'),
+                'set "CHERE_INVOKING=1"',
+                'set "MSYS2_PATH_TYPE=inherit"',
+                ('set "PD_MSYS2_ROOT=' + $launcherMsysRoot + '"')
+            )
+        }
+        $lines += @(
             'set "PD_PLAYGROUND_ROOT=%PD_ROOT%"',
-            ('set "PD_MSYS2_ROOT=' + $launcherMsysRoot + '"'),
             ('set "PATH=' + $launcherSearchPath + ';%PATH%"'),
             ('set "XDG_CONFIG_HOME=' + $configDirectory + '"'),
             ('set "XDG_CACHE_HOME=' + $cacheDirectory + '"'),
@@ -981,6 +1057,8 @@ $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
     -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
 $vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
     -OnlyCodex:$OnlyCodex -Profile $Profile
+$noMsys2Install = -not (Test-PDNeedsMsys2 -SelectedTools $selectedTools `
+    -OnlyCodex:$OnlyCodex -Profile $Profile)
 if ($DryRun) {
     Write-Host "[playground] Preview only; root: $PlaygroundRoot"
     $plan = @((Get-PDInteractiveCatalog -Platform windows) | Where-Object { Test-PDSelected $_.Id })
@@ -988,8 +1066,8 @@ if ($DryRun) {
     else { Write-Host ('[playground] Selected tools and dependencies: ' + ($plan.Id -join ', ')) }
     if ($Interactive) {
         Write-Host '[playground] MSYS2 selection follows the tool menu; VS Code-only selections skip it.'
-    } elseif ($vscodeOnlyInstall) {
-        Write-Host '[playground] Skip MSYS2; a VS Code-only install needs no MSYS2 runtime.'
+    } elseif ($noMsys2Install) {
+        Write-Host '[playground] Skip MSYS2; the selected Windows tools do not require its runtime.'
     } elseif ($Profile -ieq 'dt-shell') {
         Write-Host "[playground] Reuse d_t MSYS2 read-only at $msysRoot."
         Write-Host "[playground] Leave d_t startup files unchanged; source activate-dt.sh manually."
@@ -1021,6 +1099,13 @@ if ($DryRun) {
     }
     if ($vscodeOnlyInstall) {
         Write-Host '[playground] Leave PATH, profiles, environment variables, and shell launchers unchanged.'
+    } elseif ($noMsys2Install) {
+        Write-Host "[playground] Create native CMD launchers in $binDirectory; skip MSYS2 and Bash shell setup."
+        if ($NoActivate) {
+            Write-Host '[playground] Leave profiles and persistent PATH unchanged.'
+        } else {
+            Write-Host '[playground] Register the selected native tool launchers on the Windows user PATH.'
+        }
     } elseif ($NoActivate) {
         Write-Host "[playground] Create CMD and Bash launchers in $binDirectory."
         Write-Host '[playground] Leave profiles and persistent PATH unchanged; generate manual activation files.'
@@ -1033,7 +1118,7 @@ if ($DryRun) {
 if ($DownloadOnly) {
     foreach ($directory in @($cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
     $ids = @()
-    if (-not $vscodeOnlyInstall -and $Profile -ine 'dt-shell') { $ids += 'msys2' }
+    if (-not $noMsys2Install -and $Profile -ine 'dt-shell') { $ids += 'msys2' }
     foreach ($id in @('wezterm', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex', 'yazi', 'fzf', 'rustifiedgit', 'vscode')) {
         if (Test-PDSelected $id) { $ids += $id }
     }
@@ -1041,7 +1126,7 @@ if ($DownloadOnly) {
     if (Test-PDSelected wezterm) { $ids += 'font' }
     $downloads = @()
     foreach ($id in $ids) { $package = Get-PDPackage $id; $downloads += [pscustomobject]@{Url = $package.Url; Sha256 = $package.Sha256} }
-    if (-not $Msys2ReadOnly -and -not $vscodeOnlyInstall) {
+    if (-not $Msys2ReadOnly -and -not $noMsys2Install) {
         $downloads += @(Get-PDMsys2Packages -IncludeRustifiedGitDev:$RustifiedGitDev `
             -WithYaziHelpers:$WithYaziHelpers | Sort-Object Name -Unique)
     }
@@ -1089,31 +1174,68 @@ $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
     -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
 $vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
     -OnlyCodex:$OnlyCodex -Profile $Profile
+$noMsys2Install = -not (Test-PDNeedsMsys2 -SelectedTools $selectedTools `
+    -OnlyCodex:$OnlyCodex -Profile $Profile)
 $launcherMsysRoot = $msysRoot
-if (-not $vscodeOnlyInstall) {
+if (-not $noMsys2Install) {
     $installPrivateMsys2 = $false
     if ($Interactive -and -not ($Msys2Root -or $Msys2SearchPath -or $UseExistingMsys2)) {
-        while ($true) {
-            $msys2Choice = Show-PDMSYS2ChoiceMenu -PrivateRoot $msysRoot -AllowInstall:(-not $Msys2ReadOnly)
+        $msys2ChoiceComplete = $false
+        while (-not $msys2ChoiceComplete) {
+            $msys2Choice = Show-PDMSYS2ChoiceMenu -PrivateRoot $msysRoot `
+                -AllowInstall:(-not $Msys2ReadOnly) -AllowSkip
             if (-not $msys2Choice) {
                 Write-Host '[playground] Installation cancelled.'
                 exit 0
             }
-            if ($msys2Choice -eq 'private') {
-                $installPrivateMsys2 = $true
-                break
+            switch ($msys2Choice) {
+                private {
+                    $installPrivateMsys2 = $true
+                    $msys2ChoiceComplete = $true
+                }
+                skip {
+                    $selectionAfterSkip = Remove-PDMSYS2DependentTools -SelectedTools $selectedTools
+                    $selectedTools = @($selectionAfterSkip.SelectedTools)
+                    if (-not $selectedTools.Count) {
+                        Write-Host '[playground] MSYS2-dependent tools were skipped; no native tools remain selected.'
+                        exit 0
+                    }
+                    if ($RustifiedGitDev) {
+                        Write-Host '[playground] RustifiedGit development was skipped with its MSYS2 dependencies.'
+                        $RustifiedGitDev = $false
+                    }
+                    $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
+                        -RustifiedGitDev:$false -DtShellProfile:$false)
+                    $noMsys2Install = -not (Test-PDNeedsMsys2 -SelectedTools $selectedTools `
+                        -OnlyCodex:$OnlyCodex -Profile '')
+                    if (-not $noMsys2Install) {
+                        throw 'Skipping MSYS2 still leaves a selected tool that requires it.'
+                    }
+                    $vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
+                        -OnlyCodex:$OnlyCodex -Profile ''
+                    if ($selectionAfterSkip.SkippedTools.Count) {
+                        Write-Host ('[playground] Skip MSYS2-dependent tools: ' +
+                            ($selectionAfterSkip.SkippedTools -join ', '))
+                    }
+                    $msys2ChoiceComplete = $true
+                }
+                search {
+                    $searchStart = if ($env:SystemDrive) { $env:SystemDrive + '\' } else { [Environment]::GetFolderPath('UserProfile') }
+                    $searchPath = Show-PDInstallDirectoryPicker -InitialPath $searchStart -SearchForMsys2
+                    if (-not $searchPath) { continue }
+                    $searchResult = Find-Msys2UnderPath -Path $searchPath
+                    if ($searchResult) {
+                        $Msys2Root = $searchResult
+                        $msys2ChoiceComplete = $true
+                    } else {
+                        Write-Host "[playground] No MSYS2 installation was found under $searchPath. Choose another folder or use a private installation."
+                    }
+                }
             }
-            $searchStart = if ($env:SystemDrive) { $env:SystemDrive + '\' } else { [Environment]::GetFolderPath('UserProfile') }
-            $searchPath = Show-PDInstallDirectoryPicker -InitialPath $searchStart -SearchForMsys2
-            if (-not $searchPath) { continue }
-            $searchResult = Find-Msys2UnderPath -Path $searchPath
-            if ($searchResult) {
-                $Msys2Root = $searchResult
-                break
-            }
-            Write-Host "[playground] No MSYS2 installation was found under $searchPath. Choose another folder or use a private installation."
         }
     }
+}
+if (-not $noMsys2Install) {
     $msys2 = Select-Msys2Root -DefaultRoot $msysRoot -UsePrivateRoot:$installPrivateMsys2
     $msysRoot = $msys2.Root
     $launcherMsysRoot = $msysRoot
@@ -1148,7 +1270,7 @@ if (-not $vscodeOnlyInstall) {
 foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) {
     [IO.Directory]::CreateDirectory($directory) | Out-Null
 }
-if (-not $vscodeOnlyInstall) {
+if (-not $noMsys2Install) {
     Copy-PDWindowsRuntimeHelpers
     [IO.Directory]::CreateDirectory((Join-Path $configDirectory 'path')) | Out-Null
     $msysConfigRoot = if ($launcherMsysRoot.StartsWith($PlaygroundRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -1160,10 +1282,18 @@ $environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
-    if ($vscodeOnlyInstall) {
-        Write-Host '[playground] Skip MSYS2 installation and shell setup for the VS Code-only selection.'
+    if ($noMsys2Install) {
+        Write-Host '[playground] Skip MSYS2 installation and Bash shell setup for the selected native tools.'
+        if (Test-PDSelected 'btop') {
+            $env:PD_BTOP_EXE = Install-ZipTool -Repo 'aristocratos/btop4win' `
+                -Pattern '^btop4win-x64\.zip$' -Name 'btop' -Executable 'btop4win.exe'
+            Configure-Btop -Executable $env:PD_BTOP_EXE
+        }
         . (Join-Path $PSScriptRoot 'lib\portable.ps1')
         Install-PortableWindowsTools
+        if (Test-PDSelected 'codex') { Install-Codex }
+        Write-PDNativeWindowsCommandManifest
+        Write-WindowsLaunchers
     } else {
         $env:MSYSTEM = if (Test-Path -LiteralPath (Join-Path $msysRoot 'ucrt64\bin')) {
             'UCRT64'
@@ -1247,6 +1377,8 @@ if (Test-PDSelected 'wezterm') {
 }
 if ($vscodeOnlyInstall) {
     Write-Host "[playground] Ready. Launch VS Code directly from $(Join-Path $binDirectory 'vs_code\Code.exe'). No MSYS2 or PATH changes were made."
+} elseif ($noMsys2Install -and $NoActivate) {
+    Write-Host "[playground] Ready. Native CMD launchers are under $binDirectory; no MSYS2 or Bash activation was generated."
 } elseif ($Profile -ieq 'dt-shell') {
     $activationPath = $PlaygroundRoot.Replace('\', '/') + '/activate-dt.sh'
     Write-Host ('[playground] Source this from d_t Bash (or add it to d_t .bashrc): . "' + $activationPath + '"')

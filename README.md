@@ -12,7 +12,8 @@ On Windows, the prebuilt Yazi release keeps its cache/state in Windows AppData;
 its executable and configuration remain under `output`.
 VS Code is installed under `output\bin\vs_code` in portable mode, with
 settings and extensions there and no VS Code PATH or environment registration.
-Use `-Tools vscode` to install only VS Code; this skips MSYS2 and shell setup.
+Native-only selections (for example, VS Code, fzf, btop, or Notepad++) skip
+MSYS2. Interactive mode offers a Skip option for MSYS2-dependent selections.
 
 Run the installer from the repository root:
 
