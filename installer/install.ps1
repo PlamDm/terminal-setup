@@ -1,11 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Install portable terminal tools under personal-tools.
+Install portable terminal tools under output.
 
 .DESCRIPTION
 The Windows default installs prebuilt Yazi, fzf, RustifiedGit, btop and VS Code.
-VS Code and its user data/extensions live under personal-tools\bin\vs_code and
+VS Code and its user data/extensions live under output\bin\vs_code and
 are not added to PATH or environment variables. Use -Profile dt-shell to reuse
 d_t MSYS2 read-only and generate a sourceable activation script without editing
 d_t startup files.
@@ -59,13 +59,13 @@ Usage: install.ps1 [options]
 Windows default: install prebuilt Yazi, fzf, btop, RustifiedGit and VS Code.
 VS Code stays in bin\vs_code with portable data and extensions, outside PATH.
 Selecting only vscode skips MSYS2 and shell setup.
-Output defaults to the repository's personal-tools folder.
+Output defaults to the repository's output folder.
 
   -Tools LIST             Select comma-separated tool IDs.
   -Profile dt-shell       Reuse d_t MSYS2 read-only; generate activate-dt.sh.
   -DevToolsRoot DIR       Select the d_t root for -Profile dt-shell.
   -WithYaziHelpers        Install optional Yazi MSYS2 preview/search helpers.
-  -Interactive            Choose the root and tools interactively.
+  -Interactive            Choose the root and tools; choose MSYS2 after tools.
   -OnlyCodex              Install only Codex.
   -RustifiedGitDev        Prepare a RustifiedGit source/development checkout.
   -DownloadOnly           Prepare a verified offline package bundle.
@@ -84,7 +84,7 @@ Output defaults to the repository's personal-tools folder.
     exit 0
 }
 if (-not $PSBoundParameters.ContainsKey('PlaygroundRoot')) {
-    $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'personal-tools'
+    $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'output'
 }
 if ($PlaygroundRoot -notmatch '^[A-Za-z]:[\\/][A-Za-z0-9._\\/-]+$') {
     throw 'PlaygroundRoot must be a Windows path without spaces or special characters.'
@@ -202,8 +202,8 @@ function Test-PDSelected {
     return $selectedTools -contains $Id
 }
 function Test-PDVSCodeOnlySelection {
-    param([string[]] $SelectedTools, [switch] $OnlyCodex, [switch] $Interactive, [string] $Profile)
-    return -not $OnlyCodex -and -not $Interactive -and $Profile -ine 'dt-shell' -and
+    param([string[]] $SelectedTools, [switch] $OnlyCodex, [string] $Profile)
+    return -not $OnlyCodex -and $Profile -ine 'dt-shell' -and
         $SelectedTools.Count -eq 1 -and $SelectedTools[0] -ceq 'vscode'
 }
 function Copy-PDWindowsRuntimeHelpers {
@@ -980,13 +980,15 @@ public static class PdPlaygroundEnvironment {
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
     -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
 $vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
-    -OnlyCodex:$OnlyCodex -Interactive:$Interactive -Profile $Profile
+    -OnlyCodex:$OnlyCodex -Profile $Profile
 if ($DryRun) {
     Write-Host "[playground] Preview only; root: $PlaygroundRoot"
     $plan = @((Get-PDInteractiveCatalog -Platform windows) | Where-Object { Test-PDSelected $_.Id })
     if ($Interactive) { Write-Host '[playground] Tools will be selected interactively.' }
     else { Write-Host ('[playground] Selected tools and dependencies: ' + ($plan.Id -join ', ')) }
-    if ($vscodeOnlyInstall) {
+    if ($Interactive) {
+        Write-Host '[playground] MSYS2 selection follows the tool menu; VS Code-only selections skip it.'
+    } elseif ($vscodeOnlyInstall) {
         Write-Host '[playground] Skip MSYS2; a VS Code-only install needs no MSYS2 runtime.'
     } elseif ($Profile -ieq 'dt-shell') {
         Write-Host "[playground] Reuse d_t MSYS2 read-only at $msysRoot."
@@ -1067,6 +1069,26 @@ if ($Interactive) {
     $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
     $msysRoot = Join-Path $installRoot 'msys2'
 }
+if ($Interactive -and -not $OnlyCodex) {
+    $toolSelectionMsysRoot = if ($Msys2Root) { $Msys2Root } else { $msysRoot }
+    $selection = Show-PDToolSelectionMenu -PlaygroundRoot $PlaygroundRoot -MsysRoot $toolSelectionMsysRoot `
+        -Msys2ReadOnly $Msys2ReadOnly -RustifiedGitDev:$RustifiedGitDev
+    if ($null -eq $selection) {
+        Write-Host '[playground] Installation cancelled.'
+        exit 0
+    }
+    $selectedTools = @($selection)
+    if ($selectedTools.Count -eq 0) {
+        Write-Host '[playground] No tools selected; nothing was installed.'
+        exit 0
+    }
+} elseif ($Interactive) {
+    $selectedTools = @('codex')
+}
+$selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
+    -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
+$vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
+    -OnlyCodex:$OnlyCodex -Profile $Profile
 $launcherMsysRoot = $msysRoot
 if (-not $vscodeOnlyInstall) {
     $installPrivateMsys2 = $false
@@ -1122,22 +1144,6 @@ if (-not $vscodeOnlyInstall) {
         $answer = Read-PDConsoleLine 'Use existing MSYS2 packages as-is and skip unavailable tools? [Y/n] '
         if ($answer -notmatch '^(?i:n|no)$') { $Msys2ReadOnly = $true }
     }
-}
-if ($Interactive -and -not $OnlyCodex) {
-    $selection = Show-PDToolSelectionMenu -PlaygroundRoot $PlaygroundRoot -MsysRoot $msysRoot `
-        -Msys2ReadOnly $Msys2ReadOnly -RustifiedGitDev:$RustifiedGitDev
-    if ($null -eq $selection) {
-        Write-Host '[playground] Installation cancelled.'
-        exit 0
-    }
-    $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selection `
-        -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
-    if ($selectedTools.Count -eq 0) {
-        Write-Host '[playground] No tools selected; nothing was installed.'
-        exit 0
-    }
-} elseif ($Interactive) {
-    $selectedTools = @('codex')
 }
 foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) {
     [IO.Directory]::CreateDirectory($directory) | Out-Null

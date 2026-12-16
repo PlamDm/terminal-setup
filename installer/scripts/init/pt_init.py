@@ -216,7 +216,7 @@ def _data_root():
     if configured_root:
         return Path(configured_root).expanduser()
     for parent in Path(__file__).resolve().parents:
-        if parent.name.casefold() == "personal-tools":
+        if parent.name.casefold() == "output":
             return parent
     return Path.home() / ".cache" / "terminal-setup"
 

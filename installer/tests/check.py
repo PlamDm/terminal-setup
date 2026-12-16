@@ -179,14 +179,14 @@ sys.exit(2)
 
 
 class RepoInitChecks(unittest.TestCase):
-    def test_data_root_finds_nested_personal_tools_directory(self):
+    def test_data_root_finds_nested_output_directory(self):
         with tempfile.TemporaryDirectory(prefix=".check-init-data-root-", dir=ROOT) as directory:
-            personal_tools = Path(directory) / "personal-tools"
-            script = personal_tools / "scripts/init/pt_init.py"
+            output = Path(directory) / "output"
+            script = output / "scripts/init/pt_init.py"
             script.parent.mkdir(parents=True)
             with mock.patch.dict(REPO_INIT["_data_root"].__globals__, {"__file__": str(script)}):
                 with mock.patch.dict(os.environ, {"PD_PLAYGROUND_ROOT": ""}):
-                    self.assertEqual(REPO_INIT["_data_root"](), personal_tools)
+                    self.assertEqual(REPO_INIT["_data_root"](), output)
 
     def test_repo_command_prefers_configured_native_python(self):
         with mock.patch.dict(os.environ, {"REPO_INIT_PYTHON": sys.executable}):
@@ -746,7 +746,7 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
 
     def test_default_is_source_only_and_registration_is_explicit(self):
         result = subprocess.check_output([BASH, str(ROOT / "install.sh"), "--dry-run"], text=True)
-        expected_root = shell_path(ROOT.parent / "personal-tools")
+        expected_root = shell_path(ROOT.parent / "output")
         self.assertIn("Root: " + expected_root, result)
         self.assertIn("Leave profiles and persistent PATH unchanged", result)
         activated = subprocess.check_output([BASH, str(ROOT / "install.sh"), "--dry-run", "--activate"], text=True)

@@ -3,7 +3,7 @@
 set -euo pipefail
 PD_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PD_INSTALLER_PARENT="$(CDPATH= cd -- "$PD_DIR/.." && pwd -P)"
-PD_ROOT="$PD_INSTALLER_PARENT/personal-tools"
+PD_ROOT="$PD_INSTALLER_PARENT/output"
 unset PD_INSTALLER_PARENT
 PD_ROOT_EXPLICIT=0
 PD_USER_HOME="${PD_USER_HOME:-$HOME}"
@@ -52,7 +52,7 @@ usage() {
 Usage: bash install.sh [options]
 
 Install terminal tools, Yazi helpers, Copilot CLI, VS Code and portable editors.
-Default output: the repository's personal-tools/ folder beside this installer.
+Default output: the repository's output/ folder beside this installer.
 By default, leaves profiles and persistent PATH unchanged. Source env-extra.sh.
 
   --interactive         Choose install folder and tools in an interactive menu.

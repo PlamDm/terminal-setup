@@ -43,9 +43,9 @@ foreach ($required in @('-Profile dt-shell', '-DevToolsRoot DIR', '-WithYaziHelp
 $defaultPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The installer default-root dry run failed.'
-$expectedRoot = Join-Path (Split-Path -Parent $repository) 'personal-tools'
+$expectedRoot = Join-Path (Split-Path -Parent $repository) 'output'
 Assert (($defaultPreview -join "`n").Contains("Preview only; root: $expectedRoot")) `
-    'The Windows install root does not default to the repository personal-tools folder.'
+    'The Windows install root does not default to the repository output folder.'
 $defaultPlan = $defaultPreview -join "`n"
 $expectedDefaultTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode', 'git')
 $missingDefaultTools = @($expectedDefaultTools | Where-Object { -not $defaultPlan.Contains($_) })
@@ -87,6 +87,11 @@ Assert ($dtPlan.Contains('Selected tools and dependencies: fzf, yazi, rustifiedg
     'The d_t-shell profile selected the wrong default tools.'
 Assert ($dtPlan.Contains('Reuse d_t MSYS2 read-only')) `
     'The d_t-shell profile did not select read-only MSYS2 reuse.'
+$interactivePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -Interactive 2>&1
+Assert ($LASTEXITCODE -eq 0 -and
+    ($interactivePreview -join "`n").Contains('MSYS2 selection follows the tool menu')) `
+    'The interactive preview does not show that MSYS2 is chosen after tool selection.'
 $dtOverride = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
     -Tools yazi,fzf -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
@@ -129,6 +134,11 @@ Assert ($invalidRootExitCode -ne 0) 'The installer accepted a playground path co
 
 $ast = [Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $repository 'install.ps1'), [ref]$null, [ref]$null)
+$installerText = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
+$toolMenuIndex = $installerText.IndexOf('Show-PDToolSelectionMenu', [StringComparison]::Ordinal)
+$msysMenuIndex = $installerText.IndexOf('Show-PDMSYS2ChoiceMenu', [StringComparison]::Ordinal)
+Assert ($toolMenuIndex -ge 0 -and $msysMenuIndex -gt $toolMenuIndex) `
+    'The interactive MSYS2 prompt appears before the tool selection.'
 foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools', 'Test-PDVSCodeOnlySelection')) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name

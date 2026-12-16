@@ -6,3 +6,11 @@
 - If the current branch has no upstream, push it to `origin` under the same branch name and set the upstream. Do not redirect changes to `main` or another branch.
 - Before staging, inspect the worktree and diffs. Stage only changes belonging to the requested work; preserve unrelated pre-existing or untracked work, and ask before including anything whose scope is unclear.
 - Never force-push, rewrite history, or amend commits unless the user explicitly requests it. If validation or pushing is blocked, report the blocker plainly.
+
+## Install layout
+
+- The local checkout may be named `personal-tools`.
+- The default ignored install output is the sibling `output/` directory.
+- Keep the GitHub repository slug `PlamDm/terminal-setup` unless the user asks
+  to rename the remote repository.
+- Retain `/personal-tools/` in `.gitignore` for existing legacy output trees.

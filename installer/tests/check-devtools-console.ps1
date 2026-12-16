@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
 $base = Join-Path $env:TEMP ('devtools-console-' + [Guid]::NewGuid().ToString('N'))
-$PlaygroundRoot = Join-Path $base 'personal-tools'
+$PlaygroundRoot = Join-Path $base 'output'
 $DevToolsRoot = Join-Path $base 'd_t'
 $StartMenuDirectory = Join-Path $base 'start-menu'
 $userHome = Join-Path $DevToolsRoot $env:USERNAME
@@ -73,7 +73,7 @@ try {
         -Destination (Join-Path $testLibrary 'bin-layout.tsv')
     & (Join-Path $testInstaller 'configure-devtools-console.ps1') -DevToolsRoot $DevToolsRoot `
         -StartMenuDirectory $StartMenuDirectory
-    if ($LASTEXITCODE) { throw 'The console setup did not default to its sibling personal-tools folder.' }
+    if ($LASTEXITCODE) { throw 'The console setup did not default to its sibling output folder.' }
 
     $bashConfig = Join-Path $PlaygroundRoot 'config\bash\devtools-console.bashrc'
     $weztermConfig = Join-Path $PlaygroundRoot 'config\wezterm\devtools-console.lua'

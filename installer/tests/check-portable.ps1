@@ -126,7 +126,7 @@ try {
         [pscustomobject]@{ Path = $script:vsCodeLegacyProcessPath }
     }
     try {
-        $PlaygroundRoot = Join-Path $vsCodeFixtureRoot 'personal-tools'
+        $PlaygroundRoot = Join-Path $vsCodeFixtureRoot 'output'
         $installRoot = Join-Path $PlaygroundRoot 'install'
         $binDirectory = Join-Path $PlaygroundRoot 'bin'
         $configDirectory = Join-Path $PlaygroundRoot 'config'

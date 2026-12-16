@@ -1,15 +1,15 @@
-# Terminal setup
+# Personal Tools Installer
 
 A folder-owned launcher and verified package installer for **Bash, Git, tmux,
 Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
 **Notepad++ and PowerShell 7 on Windows**. The Windows default favors portable
 binaries and skips Yazi's large optional MSYS2 helper packages; WezTerm is
-opt-in. VS Code is installed directly under `personal-tools\bin\vs_code` in
+opt-in. VS Code is installed directly under `output\bin\vs_code` in
 portable mode; its user data and extensions stay beside it, and it is not
 registered on PATH or in environment variables. Its default user extensions
 are Task Explorer and clangd. WezTerm includes a private JetBrainsMono Nerd Font.
 
-The default output is **the repository's `personal-tools` folder**, beside the
+The default output is **the repository's `output` folder**, beside the
 `installer` folder, regardless of the current working directory. Installed
 tools, dependencies, managed configuration, package archives and build state
 stay beneath that output root, except the prebuilt Windows Yazi release uses
@@ -23,24 +23,24 @@ runtime and platform limitations below before deploying it.
 ## Install and select tools
 
 Clone the repository and invoke the installer from its `installer` folder.
-Generated files go to the sibling `personal-tools` folder by default.
+Generated files go to the sibling `output` folder by default.
 
 ```powershell
 # Native x64 Windows PowerShell 5.1 or newer:
-& C:\path\terminal-setup\installer\install.ps1
-. "C:\path\terminal-setup\personal-tools\activate.ps1"
+& C:\path\personal-tools\installer\install.ps1
+. "C:\path\personal-tools\output\activate.ps1"
 ```
 
 ```bash
 # Linux/macOS:
-bash /path/terminal-setup/installer/install.sh --tools bash,tmux,yazi,fzf,copilot
-source /path/terminal-setup/personal-tools/activate.sh
+bash /path/personal-tools/installer/install.sh --tools bash,tmux,yazi,fzf,copilot
+source /path/personal-tools/output/activate.sh
 ```
 
 On Windows, omitting `-Tools` selects Yazi, fzf, RustifiedGit, btop and VS Code;
 Git is added as a runtime dependency. WezTerm and other supported tools remain
 available through `-Tools` or `-Interactive`. VS Code is installed under
-`personal-tools\bin\vs_code`; launch `Code.exe` directly from that folder. Its
+`output\bin\vs_code`; launch `Code.exe` directly from that folder. Its
 portable `data` directory contains user settings and extensions, with default
 extensions `spmeesseman.vscode-taskexplorer` and
 `llvm-vs-code-extensions.vscode-clangd`. VS Code is not added to PATH or
@@ -77,16 +77,16 @@ bash installer/install.sh --profile dt-shell
 
 The profile defaults to `yazi,fzf,btop,rustifiedgit,vscode` (override with
 `-Tools` / `--tools`), reuses the configured d_t MSYS2 read-only, and installs
-the selected executables under `personal-tools` without installing packages
-into d_t. VS Code is at `personal-tools\bin\vs_code\Code.exe`; its portable
+the selected executables under `output` without installing packages
+into d_t. VS Code is at `output\bin\vs_code\Code.exe`; its portable
 settings/extensions are inside `bin\vs_code\data`, and it is not added to PATH
 or environment variables. It uses the previously configured d_t root or
 `C:\MTC\d_t`; override it with `-DevToolsRoot` / `--devtools-root`. It creates
-`personal-tools\activate-dt.sh` but does **not** edit d_t's `.bashrc`; source
+`output\activate-dt.sh` but does **not** edit d_t's `.bashrc`; source
 the generated script manually or add a line like this to d_t's `.bashrc`:
 
 ```bash
-. /path/to/terminal-setup/personal-tools/activate-dt.sh
+. /path/to/personal-tools/output/activate-dt.sh
 ```
 
 The activation script appends selected personal-tools launchers, preserving
@@ -100,7 +100,7 @@ read-only.
 On Windows, selecting RustifiedGit installs the pinned v0.1.3 release
 executable and does not compile the application. On Unix, selecting it clones
 the upstream repository into
-`personal-tools\src\RustifiedGit` (or the chosen playground root), fetches
+`output\src\RustifiedGit` (or the chosen playground root), fetches
 `origin/main`, and builds that commit from a clean source snapshot. It refreshes
 the branch on each online install, but leaves the local checkout, including
 tracked edits and untracked files, untouched. The installed binary is cached by
@@ -123,11 +123,11 @@ managed activation environment. Cargo downloads and build output stay under
 `cache/`. Activate from any working directory to enter the checkout:
 
 ```powershell
-. C:\path\terminal-setup\personal-tools\activate-rustifiedgit.ps1
+. C:\path\personal-tools\output\activate-rustifiedgit.ps1
 ```
 
 ```bash
-source /path/terminal-setup/personal-tools/activate-rustifiedgit.sh
+source /path/personal-tools/output/activate-rustifiedgit.sh
 ```
 
 Both activation scripts resolve paths relative to their own location, so the
@@ -151,28 +151,29 @@ bash installer/install.sh --interactive
 ```
 
 Use arrows and Enter to choose a folder, then Space to toggle tools and Enter
-to continue. Status distinguishes managed tools from commands available
-elsewhere. Selecting a tool installs its managed copy; an unrelated command
-on PATH is not a clean-bootstrap dependency.
+to continue. The MSYS2 choice follows tool selection; choosing only VS Code
+skips MSYS2 automatically. Status distinguishes managed tools from commands
+available elsewhere. Selecting a tool installs its managed copy; an unrelated
+command on PATH is not a clean-bootstrap dependency.
 
 On Windows, when WezTerm is selected, the installer also offers a final setup
 step for a separate d_t console launcher. It prompts for the d_t root and
-creates `personal-tools\bin\wezterm\wezterm-dt.cmd` and a current-user Start
+creates `output\bin\wezterm\wezterm-dt.cmd` and a current-user Start
 Menu shortcut named `WezTerm d_t`, using the managed WezTerm icon. The launcher
 opens d_t's MSYS2 Bash environment in WezTerm, loads d_t's Bash startup files,
 then activates this playground's tools. The existing
-`personal-tools\bin\wezterm\wezterm.cmd` remains the self-contained playground
+`output\bin\wezterm\wezterm.cmd` remains the self-contained playground
 console. To configure or regenerate the d_t launcher independently, run
 `.\installer\configure-devtools-console.ps1`; pass `-DevToolsRoot` to skip the
 folder picker. The d_t installation and its credentials remain external and
 are not copied into the playground.
 
 On Windows, Yazi uses the configuration seeded under the installation's
-`personal-tools\config\yazi` directory. To opt into another existing
+`output\config\yazi` directory. To opt into another existing
 configuration, run
-`.\personal-tools\configure-paths.ps1 -YaziConfigFile C:\path\to\config\yazi.toml`;
+`.\output\configure-paths.ps1 -YaziConfigFile C:\path\to\config\yazi.toml`;
 that override is recorded in
-`personal-tools\config\path\yazi-config-home.txt`. Missing or stale overrides
+`output\config\path\yazi-config-home.txt`. Missing or stale overrides
 fall back to the installation's config. Bash and PowerShell shell integrations
 restore the calling directory to Yazi's last location when Yazi exits.
 
@@ -246,22 +247,22 @@ existing customized settings are preserved.
 Prepare the selected platform's archives on an approved connected machine:
 
 ```powershell
-& C:\path\terminal-setup\installer\install.ps1 -PlaygroundRoot D:\bundle -Tools bash,tmux,fzf -DownloadOnly
+& C:\path\personal-tools\installer\install.ps1 -PlaygroundRoot D:\bundle -Tools bash,tmux,fzf -DownloadOnly
 ```
 
 ```bash
-bash /path/terminal-setup/installer/install.sh --root "$HOME/bundle" --tools bash,tmux,fzf --download-only
+bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --tools bash,tmux,fzf --download-only
 ```
 
 Transfer the bundle's `cache` directory and the matching installer/locks. From
 the desired destination, install without network access:
 
 ```powershell
-& C:\path\terminal-setup\installer\install.ps1 -PlaygroundRoot D:\target -Tools bash,tmux,fzf -PackageDirectory D:\bundle\cache -Offline
+& C:\path\personal-tools\installer\install.ps1 -PlaygroundRoot D:\target -Tools bash,tmux,fzf -PackageDirectory D:\bundle\cache -Offline
 ```
 
 ```bash
-bash /path/terminal-setup/installer/install.sh --root /path/target --tools bash,tmux,fzf --package-dir /path/bundle/cache --offline
+bash /path/personal-tools/installer/install.sh --root /path/target --tools bash,tmux,fzf --package-dir /path/bundle/cache --offline
 ```
 
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
@@ -278,9 +279,9 @@ branch while offline.
 ## Templates, activation and moving the folder
 
 ```text
-terminal-setup/
+personal-tools/
   installer/                     installer, libraries, locks, templates, tests and guide
-  personal-tools/                generated output; ignored by Git
+  output/                         generated output; ignored by Git
     configure-paths.ps1          Windows Yazi runtime helper
     set-yazi-config-home.cmd     Windows Yazi launcher helper
     activate.sh / activate.ps1   session-only activation
@@ -301,12 +302,12 @@ terminal-setup/
     lib/ / packages/             Unix offline-relocation support, when applicable
 ```
 
-The installer copies templates into `personal-tools\templates` and then into
+The installer copies templates into `output\templates` and then into
 `config` **only when a destination is missing**. Reruns preserve edits in both
 locations. To change an existing configuration, edit it or explicitly merge a
 newer template.
 
-`installer/scripts` is copied into `personal-tools/scripts` without overwriting
+`installer/scripts` is copied into `output/scripts` without overwriting
 existing files. Runnable personal scripts use the `pt_` prefix; test modules
 keep the `test_pt_` naming convention. Run `pt_init.cmd` from PowerShell/CMD
 after activation, or run `bash "$PD_PLAYGROUND_ROOT/scripts/init/pt_init.sh"`
@@ -355,7 +356,7 @@ The generated command tree is kept to two levels beneath `bin` (tool then
 launcher):
 
 ```text
-personal-tools\bin\
+output\bin\
   7z\             7z, 7zz
   bash\           bash, bash.cmd
   btop\           btop, btop.cmd

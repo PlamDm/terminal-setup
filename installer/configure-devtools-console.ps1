@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if (-not $PSBoundParameters.ContainsKey('PlaygroundRoot')) {
-    $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'personal-tools'
+    $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'output'
 }
 $PlaygroundRoot = [IO.Path]::GetFullPath($PlaygroundRoot).TrimEnd('\', '/')
 . (Join-Path $PSScriptRoot 'lib\interactive.ps1')

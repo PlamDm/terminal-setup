@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $PSBoundParameters.ContainsKey('PlaygroundRoot')) {
     if ((Split-Path -Leaf $PSScriptRoot) -ieq 'installer') {
-        $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'personal-tools'
+        $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'output'
     } else {
         $PlaygroundRoot = $PSScriptRoot
     }
