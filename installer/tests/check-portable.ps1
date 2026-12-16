@@ -79,6 +79,27 @@ try {
         if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousUserPath) { throw 'Portable installs changed persistent PATH.' }
     }
 
+    $templateSettingsPath = Join-Path $PSScriptRoot '..\templates\vscode\user-data\User\settings.json'
+    $templateSettings = [IO.File]::ReadAllText($templateSettingsPath) | ConvertFrom-Json
+    $terminalProfiles = $templateSettings.PSObject.Properties['terminal.integrated.profiles.windows'].Value
+    $msysProfile = $terminalProfiles.PSObject.Properties['MSYS2 (devtools)'].Value
+    $copilotSettings = $templateSettings.PSObject.Properties['github.copilot.advanced'].Value
+    $enterpriseUris = $templateSettings.PSObject.Properties['github-enterprise.uris'].Value
+    if ($templateSettings.PSObject.Properties['workbench.colorTheme'].Value -cne 'Default High Contrast' -or
+        $enterpriseUris.Count -ne 1 -or $enterpriseUris[0] -cne 'https://mercedes-benz.ghe.com/' -or
+        $copilotSettings.authProvider -cne 'github-enterprise' -or
+        $msysProfile.path -cne '${env:DEVTOOLS_INSTALL_DIR}\bin\MSYS2Portable\App\msys64\usr\bin\bash.exe' -or
+        $msysProfile.args.Count -ne 1 -or $msysProfile.args[0] -cne '-li' -or
+        $msysProfile.icon -cne 'terminal-bash' -or
+        $msysProfile.env.HOME -cne '${env:DEVTOOLS_INSTALL_DIR}\${env:USERNAME}' -or
+        $msysProfile.env.devtoolsbindir -cne '${env:DEVTOOLS_INSTALL_DIR}\bin\' -or
+        $msysProfile.env.devtoolscache -cne '${env:DEVTOOLS_INSTALL_DIR}\.cache\' -or
+        $msysProfile.env.cmd_launcherdir -cne '${env:DEVTOOLS_INSTALL_DIR}\bin\cmd_launcher' -or
+        $msysProfile.env.DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN -cne '${workspaceFolder}' -or
+        $templateSettings.PSObject.Properties['clangd.path'].Value -cne '@PD_VSCODE_CLANGD_PATH@') {
+        throw 'Portable VS Code settings template is missing requested defaults.'
+    }
+
     $vsCodeFixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('terminal-portable-vscode-' + [Guid]::NewGuid().ToString('N'))
     $script:originalGetPDPackage = (Get-Command Get-PDPackage).ScriptBlock
     $originalGetPDPackage = $script:originalGetPDPackage
@@ -216,7 +237,7 @@ try {
         $legacyUserData = Join-Path $configDirectory 'vscode\user-data'
         $legacyExtensions = Join-Path $configDirectory 'vscode\extensions'
         $legacySettings = Join-Path $legacyUserData 'User\settings.json'
-        $legacyClangd = Join-Path $legacyUserData 'User\globalStorage\llvm-vs-code-extensions.vscode-clangd\install\23.1.0\clangd_23.1.0\bin\clangd.exe'
+        $legacyClangd = Join-Path $vsCodeFixtureRoot 'previous-install\personal-tools\bin\vs_code\data\user-data\User\globalStorage\llvm-vs-code-extensions.vscode-clangd\install\23.1.0\clangd_23.1.0\bin\clangd.exe'
         [IO.Directory]::CreateDirectory((Split-Path -Parent $legacySettings)) | Out-Null
         [IO.Directory]::CreateDirectory((Split-Path -Parent $legacyClangd)) | Out-Null
         [IO.File]::WriteAllText($legacyClangd, 'clangd fixture')
@@ -256,10 +277,10 @@ try {
             }
         }
         $portableSettings = [IO.File]::ReadAllText((Join-Path $portableUserData 'User\settings.json'))
-        $portableClangdPrefix = (Join-Path $portableUserData 'User\globalStorage\llvm-vs-code-extensions.vscode-clangd').Replace('\', '\\')
+        $portableClangdPath = (Join-Path $portableUserData 'User\globalStorage\llvm-vs-code-extensions.vscode-clangd\install\23.1.0\clangd_23.1.0\bin\clangd.exe').Replace('\', '\\')
         if (-not $portableSettings.Contains('"custom.setting":"keep"') -or
-            -not $portableSettings.Contains($portableClangdPrefix)) {
-            throw 'VS Code user settings were not preserved and rebased into portable data.'
+            -not $portableSettings.Contains('"clangd.path":"' + $portableClangdPath + '"')) {
+            throw 'VS Code user settings were not preserved and generated from the portable install path.'
         }
         if (([IO.File]::ReadAllText($legacySettings)) -cne ('{"custom.setting":"keep","clangd.path":"' + $legacyClangdJson + '"}')) {
             throw 'The pre-existing VS Code settings were modified instead of copied.'

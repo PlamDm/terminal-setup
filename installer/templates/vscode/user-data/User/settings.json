@@ -1,1 +1,29 @@
-{"update.mode":"none","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false}
+{
+    "update.mode": "none",
+    "extensions.autoUpdate": false,
+    "extensions.autoCheckUpdates": false,
+    "terminal.integrated.profiles.windows": {
+        "MSYS2 (devtools)": {
+            "path": "${env:DEVTOOLS_INSTALL_DIR}\\bin\\MSYS2Portable\\App\\msys64\\usr\\bin\\bash.exe",
+            "args": [
+                "-li"
+            ],
+            "icon": "terminal-bash",
+            "env": {
+                "HOME": "${env:DEVTOOLS_INSTALL_DIR}\\${env:USERNAME}",
+                "devtoolsbindir": "${env:DEVTOOLS_INSTALL_DIR}\\bin\\",
+                "devtoolscache": "${env:DEVTOOLS_INSTALL_DIR}\\.cache\\",
+                "cmd_launcherdir": "${env:DEVTOOLS_INSTALL_DIR}\\bin\\cmd_launcher",
+                "DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN": "${workspaceFolder}"
+            }
+        }
+    },
+    "workbench.colorTheme": "Default High Contrast",
+    "github-enterprise.uris": [
+        "https://mercedes-benz.ghe.com/"
+    ],
+    "github.copilot.advanced": {
+        "authProvider": "github-enterprise"
+    },
+    "clangd.path": "@PD_VSCODE_CLANGD_PATH@"
+}
