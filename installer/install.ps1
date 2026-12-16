@@ -17,7 +17,7 @@ Print the installer options.
 Select the dt-shell profile.
 
 .PARAMETER WithYaziHelpers
-Install optional Yazi preview and search packages in private MSYS2.
+Install optional Yazi preview and search packages with MSYS2.
 
 .EXAMPLE
 .\install.ps1 -Help
@@ -58,14 +58,15 @@ Usage: install.ps1 [options]
 
 Windows default: install prebuilt Yazi, fzf, btop, RustifiedGit and VS Code.
 VS Code stays in bin\vs_code with portable data and extensions, outside PATH.
-Selections using only native Windows tools skip MSYS2 and Bash setup.
+Native tools skip private MSYS2. Bash, Git, tmux, optional Yazi helpers and
+RustifiedGit development require MSYS2.
 Output defaults to the repository's output folder.
 
   -Tools LIST             Select comma-separated tool IDs.
   -Profile dt-shell       Reuse d_t MSYS2 read-only; generate activate-dt.sh.
   -DevToolsRoot DIR       Select the d_t root for -Profile dt-shell.
-  -WithYaziHelpers        Install optional Yazi preview/search packages in private MSYS2.
-  -Interactive            Choose the root and tools; choose MSYS2 after tools.
+  -WithYaziHelpers        Install optional Yazi preview/search packages with MSYS2.
+  -Interactive            Choose root/tools; MSYS2 is offered only when needed.
   -OnlyCodex              Install only Codex.
   -RustifiedGitDev        Prepare a RustifiedGit source/development checkout.
   -DownloadOnly           Prepare a verified offline package bundle.
@@ -207,24 +208,31 @@ function Test-PDVSCodeOnlySelection {
         $SelectedTools.Count -eq 1 -and $SelectedTools[0] -ceq 'vscode'
 }
 function Test-PDNeedsMsys2 {
-    param([string[]] $SelectedTools, [switch] $OnlyCodex, [string] $Profile)
+    param(
+        [string[]] $SelectedTools,
+        [switch] $OnlyCodex,
+        [string] $Profile,
+        [switch] $WithYaziHelpers
+    )
     if ($Profile -ieq 'dt-shell') { return $true }
     if ($OnlyCodex) { return $false }
+    if ($WithYaziHelpers -and $SelectedTools -contains 'yazi') { return $true }
     return @($SelectedTools | Where-Object {
-        $_ -in @('bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm')
+        $_ -in @('bash', 'git', 'tmux')
     }).Count -gt 0
 }
 function Remove-PDMSYS2DependentTools {
     param([string[]] $SelectedTools)
-    $msysTools = @('bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm')
+    $msysTools = @('bash', 'git', 'tmux')
     return [pscustomobject]@{
         SelectedTools = @($SelectedTools | Where-Object { $_ -notin $msysTools })
         SkippedTools = @($SelectedTools | Where-Object { $_ -in $msysTools })
     }
 }
 function Copy-PDWindowsRuntimeHelpers {
+    param([string] $InstallerRoot = $PSScriptRoot)
     foreach ($file in @('configure-paths.ps1', 'set-yazi-config-home.cmd')) {
-        $source = Join-Path $PSScriptRoot $file
+        $source = Join-Path $InstallerRoot $file
         $destination = Join-Path $PlaygroundRoot $file
         if (-not (Test-Path -LiteralPath $destination)) {
             Copy-Item -LiteralPath $source -Destination $destination
@@ -232,17 +240,72 @@ function Copy-PDWindowsRuntimeHelpers {
     }
 }
 function Resolve-PDSelectedTools {
-    param([string[]] $SelectedTools, [switch] $RustifiedGitDev, [switch] $DtShellProfile)
+    param([string[]] $SelectedTools, [switch] $RustifiedGitDev)
     $resolved = @($SelectedTools)
     if ($resolved -contains 'copilot' -and $resolved -notcontains 'pwsh') {
         $resolved += 'pwsh'
     }
-    if (($RustifiedGitDev -or (-not $DtShellProfile -and
-            ($resolved -contains 'yazi' -or $resolved -contains 'rustifiedgit'))) -and
+    if ($RustifiedGitDev -and $resolved -notcontains 'git') {
+        $resolved += 'git'
+    }
+    return $resolved
+}
+function Add-PDPrivateMsys2Dependencies {
+    param([string[]] $SelectedTools, [switch] $DtShellProfile)
+    $resolved = @($SelectedTools)
+    if (-not $DtShellProfile -and
+        ($resolved -contains 'yazi' -or $resolved -contains 'rustifiedgit') -and
         $resolved -notcontains 'git') {
         $resolved += 'git'
     }
     return $resolved
+}
+function Copy-PDWindowsMissingTree {
+    param([string] $SourceRoot, [string] $DestinationRoot)
+    if (-not (Test-Path -LiteralPath $SourceRoot -PathType Container)) {
+        throw "The native Windows template directory is missing: $SourceRoot"
+    }
+    $sourcePrefix = [IO.Path]::GetFullPath($SourceRoot).TrimEnd('\', '/') + '\'
+    foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -File -Recurse) {
+        $relative = $file.FullName.Substring($sourcePrefix.Length)
+        $destination = Join-Path $DestinationRoot $relative
+        if (Test-Path -LiteralPath $destination) { continue }
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+        Copy-Item -LiteralPath $file.FullName -Destination $destination
+    }
+}
+function Copy-PDWindowsNativeConfiguration {
+    param([Parameter(Mandatory)][string] $InstallerRoot)
+    $templateRoot = Join-Path $PlaygroundRoot 'templates'
+    $configRoot = Join-Path $PlaygroundRoot 'config'
+    foreach ($item in @(
+        [pscustomobject]@{ Source = 'wezterm.lua'; Relative = 'wezterm\wezterm.lua' },
+        [pscustomobject]@{ Source = 'yazi\yazi.toml'; Relative = 'yazi\yazi.toml' },
+        [pscustomobject]@{ Source = 'yazi\keymap.toml'; Relative = 'yazi\keymap.toml' }
+    )) {
+        $source = Join-Path $InstallerRoot $item.Source
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "A native Windows configuration source is missing: $source"
+        }
+        $destination = Join-Path $templateRoot $item.Relative
+        if (-not (Test-Path -LiteralPath $destination)) {
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $destination
+        }
+    }
+    Copy-PDWindowsMissingTree -SourceRoot (Join-Path $InstallerRoot 'templates') `
+        -DestinationRoot $templateRoot
+    Copy-PDWindowsMissingTree -SourceRoot $templateRoot -DestinationRoot $configRoot
+    $layoutSource = Join-Path $InstallerRoot 'lib\bin-layout.tsv'
+    if (-not (Test-Path -LiteralPath $layoutSource -PathType Leaf)) {
+        throw "The native command layout is missing: $layoutSource"
+    }
+    $stateDirectory = Join-Path $PlaygroundRoot 'state'
+    $layoutDestination = Join-Path $stateDirectory 'bin-layout.tsv'
+    if (-not (Test-Path -LiteralPath $layoutDestination)) {
+        [IO.Directory]::CreateDirectory($stateDirectory) | Out-Null
+        Copy-Item -LiteralPath $layoutSource -Destination $layoutDestination
+    }
 }
 function Get-GitHubRelease {
     param([string] $Repo, [switch] $StableMsys2)
@@ -592,9 +655,16 @@ public static class PdFileIdentity {
     Invoke-Checked -Program $Executable -Arguments @('--version')
 }
 function Write-PDNativeWindowsCommandManifest {
+    param([switch] $NoMsys2, [string[]] $Msys2Roots = @())
     $targets = [ordered]@{}
     if (Test-PDSelected 'btop') { $targets['btop'] = $env:PD_BTOP_EXE }
     if (Test-PDSelected 'fzf') { $targets['fzf'] = $env:PD_FZF_EXE }
+    if (Test-PDSelected 'yazi') {
+        $targets['yazi'] = $env:PD_YAZI_EXE
+        $targets['ya'] = $env:PD_YA_EXE
+    }
+    if (Test-PDSelected 'rustifiedgit') { $targets['rustifiedgit'] = $env:PD_RUSTIFIEDGIT_EXE }
+    if (Test-PDSelected 'wezterm') { $targets['wezterm'] = $env:PD_WEZTERM_EXE }
     if (Test-PDSelected 'copilot') { $targets['copilot'] = $env:PD_COPILOT_EXE }
     if (Test-PDSelected 'pwsh') { $targets['pwsh'] = $env:PD_PWSH_EXE }
     if (Test-PDSelected 'notepadpp') { $targets['notepad++'] = $env:PD_NOTEPAD_EXE }
@@ -605,11 +675,46 @@ function Write-PDNativeWindowsCommandManifest {
     $replacedCommands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     [void]$replacedCommands.Add('code')
     foreach ($name in $targets.Keys) { [void]$replacedCommands.Add($name) }
+    $effectiveMsysRoots = [Collections.Generic.List[string]]::new()
+    if ($NoMsys2) {
+        foreach ($name in @('bash', 'git', 'tmux')) { [void]$replacedCommands.Add($name) }
+        foreach ($root in $Msys2Roots) {
+            if (-not [string]::IsNullOrWhiteSpace($root)) {
+                $effectiveMsysRoots.Add([IO.Path]::GetFullPath($root))
+            }
+        }
+        $configuredMsys2File = Join-Path $configDirectory 'path\msys2-root.txt'
+        if (Test-Path -LiteralPath $configuredMsys2File -PathType Leaf) {
+            $configuredMsysRoot = [IO.File]::ReadAllText($configuredMsys2File).Trim()
+            if ($configuredMsysRoot) {
+                if (-not [IO.Path]::IsPathRooted($configuredMsysRoot)) {
+                    $configuredMsysRoot = Join-Path $PlaygroundRoot $configuredMsysRoot
+                }
+                $effectiveMsysRoots.Add([IO.Path]::GetFullPath($configuredMsysRoot))
+            }
+        }
+    }
     $lines = [Collections.Generic.List[string]]::new()
     if (Test-Path -LiteralPath $manifest -PathType Leaf) {
         foreach ($line in [IO.File]::ReadAllLines($manifest)) {
             $parts = $line.Split([char]9, 2)
             if ($parts.Count -eq 2 -and $replacedCommands.Contains($parts[0])) { continue }
+            if ($NoMsys2 -and $parts.Count -eq 2) {
+                $targetPath = $parts[1].Replace('/', '\')
+                if (-not [IO.Path]::IsPathRooted($targetPath)) {
+                    $targetPath = Join-Path $PlaygroundRoot $targetPath
+                }
+                $targetPath = [IO.Path]::GetFullPath($targetPath)
+                $insideMsys2 = $false
+                foreach ($root in $effectiveMsysRoots) {
+                    $rootPrefix = $root.TrimEnd('\', '/') + '\'
+                    if ($targetPath.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                        $insideMsys2 = $true
+                        break
+                    }
+                }
+                if ($insideMsys2) { continue }
+            }
             $lines.Add($line)
         }
     }
@@ -640,7 +745,61 @@ function Write-PDNativeWindowsCommandManifest {
     }
 }
 
+function Write-PDNativeBashActivation {
+    param([Parameter(Mandatory)][string] $TemplatePath)
+    if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
+        throw "The native Bash activation template is missing: $TemplatePath"
+    }
+    $selectedCommands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in @('btop', 'fzf', 'copilot', 'pwsh', 'notepad++', 'codex')) {
+        if (Test-PDSelected $name) { [void]$selectedCommands.Add($name) }
+    }
+    if (Test-PDSelected 'yazi') {
+        [void]$selectedCommands.Add('yazi')
+        [void]$selectedCommands.Add('ya')
+    }
+    if (Test-PDSelected 'rustifiedgit') { [void]$selectedCommands.Add('rustifiedgit') }
+    if (Test-PDSelected 'wezterm') { [void]$selectedCommands.Add('wezterm') }
+    $windowsManifest = Join-Path $PlaygroundRoot 'state\windows-commands.tsv'
+    if (-not (Test-Path -LiteralPath $windowsManifest -PathType Leaf)) {
+        throw "The native Windows command manifest is missing: $windowsManifest"
+    }
+    $nativeCommands = [Collections.Generic.List[string]]::new()
+    $foundCommands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in [IO.File]::ReadAllLines($windowsManifest)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $parts = $line.Split([char]9, 2)
+        if ($parts.Count -eq 2 -and $selectedCommands.Contains($parts[0])) {
+            $nativeCommands.Add($line)
+            [void]$foundCommands.Add($parts[0])
+        }
+    }
+    foreach ($name in $selectedCommands) {
+        if (-not $foundCommands.Contains($name)) {
+            throw "The selected native command is missing from the Windows manifest: $name"
+        }
+    }
+    $stateDirectory = Join-Path $PlaygroundRoot 'state'
+    [IO.Directory]::CreateDirectory($stateDirectory) | Out-Null
+    [IO.File]::WriteAllLines(
+        (Join-Path $stateDirectory 'native-commands.tsv'),
+        $nativeCommands.ToArray(),
+        [Text.Encoding]::ASCII
+    )
+    $destination = Join-Path $PlaygroundRoot 'activate-native.sh'
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+        $existing = [IO.File]::ReadAllText($destination)
+        if (-not $existing.Contains('# Managed by terminal-setup native-only activation.')) {
+            throw "Refusing to overwrite an unmanaged native activation script: $destination"
+        }
+    } elseif (Test-Path -LiteralPath $destination) {
+        throw "Cannot create a native activation script; a directory exists at $destination."
+    }
+    Copy-Item -LiteralPath $TemplatePath -Destination $destination -Force
+}
+
 function Write-WindowsLaunchers {
+    param([switch] $NoMsys2)
     $manifest = Join-Path $PlaygroundRoot 'state\windows-commands.tsv'
     $commandLines = [IO.File]::ReadAllLines($manifest)
     foreach ($line in $commandLines) {
@@ -652,10 +811,18 @@ function Write-WindowsLaunchers {
         [IO.Directory]::CreateDirectory((Join-Path $binDirectory (Get-PDCommandGroup $parts[0]))) | Out-Null
     }
     $managedPathEntries = @(Get-PDManagedPathEntries)
-    $launcherGroupPaths = @($launcherGroups.Values | Where-Object {
-        $_ -notin @('code', 'vs_code')
-    } | Sort-Object -Unique | ForEach-Object { Join-Path $binDirectory $_ })
-    $launcherMsysAvailable = Test-Msys2Installation -Path $launcherMsysRoot
+    if ($NoMsys2) {
+        $launcherGroupPaths = @($commandLines | ForEach-Object {
+            if ([string]::IsNullOrWhiteSpace($_)) { return }
+            $parts = $_.Split([char]9, 2)
+            if ($parts.Count -eq 2) { Join-Path $binDirectory (Get-PDCommandGroup $parts[0]) }
+        } | Sort-Object -Unique)
+    } else {
+        $launcherGroupPaths = @($launcherGroups.Values | Where-Object {
+            $_ -notin @('code', 'vs_code')
+        } | Sort-Object -Unique | ForEach-Object { Join-Path $binDirectory $_ })
+    }
+    $launcherMsysAvailable = -not $NoMsys2 -and (Test-Msys2Installation -Path $launcherMsysRoot)
     $msystem = if (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'ucrt64\bin')) {
         'UCRT64'
     } elseif (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'mingw64\bin')) {
@@ -772,17 +939,25 @@ function Write-WindowsLaunchers {
             ('set "HOME=' + $PlaygroundRoot + '\state\home"')
         )
         if ($name -eq 'rustifiedgit') {
-            $lines += @(
-                'if not defined PD_DEVTOOLS_ROOT if exist "%PD_ROOT%\config\path\devtools-root.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-root.txt") do set "PD_DEVTOOLS_ROOT=%%I"',
-                'if not defined PD_DEVTOOLS_HOME if exist "%PD_ROOT%\config\path\devtools-home.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-home.txt") do set "PD_DEVTOOLS_HOME=%%I"',
-                'if not defined PD_DEVTOOLS_HOME echo terminal-setup: configured d_t home is unavailable for RustifiedGit. 1>&2',
-                'if not defined PD_DEVTOOLS_HOME exit /b 1',
-                'if not exist "%PD_DEVTOOLS_HOME%\.gitconfig" echo terminal-setup: Git config is missing from the configured d_t home. 1>&2',
-                'if not exist "%PD_DEVTOOLS_HOME%\.gitconfig" exit /b 1',
-                'set "HOME=%PD_DEVTOOLS_HOME%"',
-                'set "GIT_CONFIG_GLOBAL=%PD_DEVTOOLS_HOME%\.gitconfig"',
-                'if defined PD_DEVTOOLS_ROOT if exist "%PD_DEVTOOLS_ROOT%\bin\PortableGit\cmd\git.exe" set "PATH=%PD_DEVTOOLS_ROOT%\bin\PortableGit\cmd;%PATH%"'
-            )
+            if ($NoMsys2) {
+                $lines = @($lines | Where-Object { $_ -notmatch '^set "HOME=' })
+                $lines += @(
+                    'if not defined HOME set "HOME=%USERPROFILE%"',
+                    'if not defined GIT_CONFIG_GLOBAL if exist "%USERPROFILE%\.gitconfig" set "GIT_CONFIG_GLOBAL=%USERPROFILE%\.gitconfig"'
+                )
+            } else {
+                $lines += @(
+                    'if not defined PD_DEVTOOLS_ROOT if exist "%PD_ROOT%\config\path\devtools-root.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-root.txt") do set "PD_DEVTOOLS_ROOT=%%I"',
+                    'if not defined PD_DEVTOOLS_HOME if exist "%PD_ROOT%\config\path\devtools-home.txt" for /f "usebackq delims=" %%I in ("%PD_ROOT%\config\path\devtools-home.txt") do set "PD_DEVTOOLS_HOME=%%I"',
+                    'if not defined PD_DEVTOOLS_HOME echo terminal-setup: configured d_t home is unavailable for RustifiedGit. 1>&2',
+                    'if not defined PD_DEVTOOLS_HOME exit /b 1',
+                    'if not exist "%PD_DEVTOOLS_HOME%\.gitconfig" echo terminal-setup: Git config is missing from the configured d_t home. 1>&2',
+                    'if not exist "%PD_DEVTOOLS_HOME%\.gitconfig" exit /b 1',
+                    'set "HOME=%PD_DEVTOOLS_HOME%"',
+                    'set "GIT_CONFIG_GLOBAL=%PD_DEVTOOLS_HOME%\.gitconfig"',
+                    'if defined PD_DEVTOOLS_ROOT if exist "%PD_DEVTOOLS_ROOT%\bin\PortableGit\cmd\git.exe" set "PATH=%PD_DEVTOOLS_ROOT%\bin\PortableGit\cmd;%PATH%"'
+                )
+            }
         }
         if ($name -eq 'git') {
             $lines = @($lines | Where-Object { $_ -notmatch '^set "(HOME|XDG_CONFIG_HOME)=' })
@@ -823,7 +998,8 @@ function Write-WindowsLaunchers {
                 $lines += 'set "YAZI_CACHE_HOME=' + $cacheDirectory + '\yazi"'
                 $lines += 'set "YAZI_STATE_HOME=' + $PlaygroundRoot + '\state\yazi"'
                 $lines += 'set "XDG_RUNTIME_DIR=' + $PlaygroundRoot + '\tmp"'
-                if (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'usr\bin\file.exe') -PathType Leaf) {
+                if (-not $NoMsys2 -and
+                    (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'usr\bin\file.exe') -PathType Leaf)) {
                     $lines += 'set "YAZI_FILE_ONE=' + $launcherMsysRoot + '\usr\bin\file.exe"'
                 }
             }
@@ -841,11 +1017,14 @@ function Write-WindowsLaunchers {
             'tmux' { $extra = '-S "' + $PlaygroundRoot + '\state\tmux\socket" -f "' + $configDirectory + '\tmux\tmux.conf" ' }
             'rustifiedgit' { $extra = '--use-config-dir "' + $configDirectory + '\rustifiedgit" ' }
             'wezterm' {
+                if ($NoMsys2) { $lines += 'set "PD_NO_PRIVATE_MSYS2=1"' }
+                if ($NoMsys2) { $lines += 'set "PD_NO_PRIVATE_MSYS2=1"' }
                 $guiTarget = Join-Path (Split-Path -Parent $target) 'wezterm-gui.exe'
                 if (-not (Test-Path -LiteralPath $guiTarget -PathType Leaf)) {
                     throw "The managed WezTerm GUI executable is missing: $guiTarget"
                 }
-                $extra = '--config-file "' + $configDirectory + '\wezterm\wezterm.lua" '
+                $configName = if ($NoMsys2) { 'wezterm-native.lua' } else { 'wezterm.lua' }
+                $extra = '--config-file "' + $configDirectory + '\wezterm\' + $configName + '" '
             }
         }
         if ($name -eq 'yazi') {
@@ -1054,18 +1233,22 @@ public static class PdPlaygroundEnvironment {
     ) | Out-Null
 }
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
-    -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
+    -RustifiedGitDev:$RustifiedGitDev)
 $vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
     -OnlyCodex:$OnlyCodex -Profile $Profile
 $noMsys2Install = -not (Test-PDNeedsMsys2 -SelectedTools $selectedTools `
-    -OnlyCodex:$OnlyCodex -Profile $Profile)
+    -OnlyCodex:$OnlyCodex -Profile $Profile -WithYaziHelpers:$WithYaziHelpers)
+if (-not $noMsys2Install) {
+    $selectedTools = @(Add-PDPrivateMsys2Dependencies -SelectedTools $selectedTools `
+        -DtShellProfile:($Profile -ieq 'dt-shell'))
+}
 if ($DryRun) {
     Write-Host "[playground] Preview only; root: $PlaygroundRoot"
     $plan = @((Get-PDInteractiveCatalog -Platform windows) | Where-Object { Test-PDSelected $_.Id })
     if ($Interactive) { Write-Host '[playground] Tools will be selected interactively.' }
     else { Write-Host ('[playground] Selected tools and dependencies: ' + ($plan.Id -join ', ')) }
     if ($Interactive) {
-        Write-Host '[playground] MSYS2 selection follows the tool menu; VS Code-only selections skip it.'
+        Write-Host '[playground] MSYS2 is only needed for Bash, Git, tmux, optional Yazi helpers, or RustifiedGit development.'
     } elseif ($noMsys2Install) {
         Write-Host '[playground] Skip MSYS2; the selected Windows tools do not require its runtime.'
     } elseif ($Profile -ieq 'dt-shell') {
@@ -1100,11 +1283,11 @@ if ($DryRun) {
     if ($vscodeOnlyInstall) {
         Write-Host '[playground] Leave PATH, profiles, environment variables, and shell launchers unchanged.'
     } elseif ($noMsys2Install) {
-        Write-Host "[playground] Create native CMD launchers in $binDirectory; skip MSYS2 and Bash shell setup."
+        Write-Host "[playground] Create native CMD launchers in $binDirectory and activate-native.sh in $PlaygroundRoot; skip private MSYS2."
         if ($NoActivate) {
-            Write-Host '[playground] Leave profiles and persistent PATH unchanged.'
+            Write-Host '[playground] Leave Windows PATH unchanged; source activate-native.sh from another Bash terminal.'
         } else {
-            Write-Host '[playground] Register the selected native tool launchers on the Windows user PATH.'
+            Write-Host '[playground] Register native CMD launchers on Windows user PATH; activate-native.sh is also available for Bash.'
         }
     } elseif ($NoActivate) {
         Write-Host "[playground] Create CMD and Bash launchers in $binDirectory."
@@ -1171,11 +1354,15 @@ if ($Interactive -and -not $OnlyCodex) {
     $selectedTools = @('codex')
 }
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
-    -RustifiedGitDev:$RustifiedGitDev -DtShellProfile:($Profile -ieq 'dt-shell'))
+    -RustifiedGitDev:$RustifiedGitDev)
 $vscodeOnlyInstall = Test-PDVSCodeOnlySelection -SelectedTools $selectedTools `
     -OnlyCodex:$OnlyCodex -Profile $Profile
 $noMsys2Install = -not (Test-PDNeedsMsys2 -SelectedTools $selectedTools `
-    -OnlyCodex:$OnlyCodex -Profile $Profile)
+    -OnlyCodex:$OnlyCodex -Profile $Profile -WithYaziHelpers:$WithYaziHelpers)
+if (-not $noMsys2Install) {
+    $selectedTools = @(Add-PDPrivateMsys2Dependencies -SelectedTools $selectedTools `
+        -DtShellProfile:($Profile -ieq 'dt-shell'))
+}
 $launcherMsysRoot = $msysRoot
 if (-not $noMsys2Install) {
     $installPrivateMsys2 = $false
@@ -1200,14 +1387,18 @@ if (-not $noMsys2Install) {
                         Write-Host '[playground] MSYS2-dependent tools were skipped; no native tools remain selected.'
                         exit 0
                     }
+                    if ($WithYaziHelpers -and $selectedTools -contains 'yazi') {
+                        Write-Host '[playground] Skip optional MSYS2 Yazi helpers; native Yazi remains selected.'
+                    }
+                    $WithYaziHelpers = $false
                     if ($RustifiedGitDev) {
                         Write-Host '[playground] RustifiedGit development was skipped with its MSYS2 dependencies.'
                         $RustifiedGitDev = $false
                     }
                     $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
-                        -RustifiedGitDev:$false -DtShellProfile:$false)
+                        -RustifiedGitDev:$false)
                     $noMsys2Install = -not (Test-PDNeedsMsys2 -SelectedTools $selectedTools `
-                        -OnlyCodex:$OnlyCodex -Profile '')
+                        -OnlyCodex:$OnlyCodex -Profile '' -WithYaziHelpers:$false)
                     if (-not $noMsys2Install) {
                         throw 'Skipping MSYS2 still leaves a selected tool that requires it.'
                     }
@@ -1271,7 +1462,7 @@ foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDi
     [IO.Directory]::CreateDirectory($directory) | Out-Null
 }
 if (-not $noMsys2Install) {
-    Copy-PDWindowsRuntimeHelpers
+    Copy-PDWindowsRuntimeHelpers -InstallerRoot $PSScriptRoot
     [IO.Directory]::CreateDirectory((Join-Path $configDirectory 'path')) | Out-Null
     $msysConfigRoot = if ($launcherMsysRoot.StartsWith($PlaygroundRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         $launcherMsysRoot.Substring($PlaygroundRoot.TrimEnd('\').Length + 1).Replace('\', '/')
@@ -1284,16 +1475,29 @@ foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]:
 try {
     if ($noMsys2Install) {
         Write-Host '[playground] Skip MSYS2 installation and Bash shell setup for the selected native tools.'
-        if (Test-PDSelected 'btop') {
-            $env:PD_BTOP_EXE = Install-ZipTool -Repo 'aristocratos/btop4win' `
-                -Pattern '^btop4win-x64\.zip$' -Name 'btop' -Executable 'btop4win.exe'
-            Configure-Btop -Executable $env:PD_BTOP_EXE
+        if (-not $vscodeOnlyInstall) {
+            Copy-PDWindowsRuntimeHelpers -InstallerRoot $PSScriptRoot
+            Copy-PDWindowsNativeConfiguration -InstallerRoot $PSScriptRoot
+            if (Test-PDSelected 'wezterm') {
+                $env:PD_WEZTERM_EXE = Install-ZipTool -Repo 'wezterm/wezterm' `
+                    -Pattern '^WezTerm-windows-.*\.zip$' -Name 'wezterm' -Executable 'wezterm.exe'
+            }
+            if (Test-PDSelected 'btop') {
+                $env:PD_BTOP_EXE = Install-ZipTool -Repo 'aristocratos/btop4win' `
+                    -Pattern '^btop4win-x64\.zip$' -Name 'btop' -Executable 'btop4win.exe'
+                Configure-Btop -Executable $env:PD_BTOP_EXE
+            }
         }
         . (Join-Path $PSScriptRoot 'lib\portable.ps1')
         Install-PortableWindowsTools
         if (Test-PDSelected 'codex') { Install-Codex }
-        Write-PDNativeWindowsCommandManifest
-        Write-WindowsLaunchers
+        if (-not $vscodeOnlyInstall) {
+            Write-PDNativeWindowsCommandManifest -NoMsys2 `
+                -Msys2Roots @($msysRoot, $launcherMsysRoot, $Msys2Root)
+            Write-WindowsLaunchers -NoMsys2
+            if (Test-PDSelected 'yazi') { Write-YaziIntegrationLaunchers }
+            Write-PDNativeBashActivation -TemplatePath (Join-Path $PSScriptRoot 'lib\native-activate.sh')
+        }
     } else {
         $env:MSYSTEM = if (Test-Path -LiteralPath (Join-Path $msysRoot 'ucrt64\bin')) {
             'UCRT64'
@@ -1368,7 +1572,7 @@ try {
     }
 }
 if (-not $NoActivate -and -not $vscodeOnlyInstall) { Register-WindowsPath }
-if (Test-PDSelected 'wezterm') {
+if ((Test-PDSelected 'wezterm') -and -not $noMsys2Install) {
     $consoleSetup = Join-Path $PSScriptRoot 'configure-devtools-console.ps1'
     if (-not (Test-Path -LiteralPath $consoleSetup -PathType Leaf)) {
         throw "The d_t console setup script is missing: $consoleSetup"
@@ -1377,8 +1581,14 @@ if (Test-PDSelected 'wezterm') {
 }
 if ($vscodeOnlyInstall) {
     Write-Host "[playground] Ready. Launch VS Code directly from $(Join-Path $binDirectory 'vs_code\Code.exe'). No MSYS2 or PATH changes were made."
-} elseif ($noMsys2Install -and $NoActivate) {
-    Write-Host "[playground] Ready. Native CMD launchers are under $binDirectory; no MSYS2 or Bash activation was generated."
+} elseif ($noMsys2Install) {
+    $activationPath = $PlaygroundRoot.Replace('\', '/') + '/activate-native.sh'
+    if ($NoActivate) {
+        Write-Host '[playground] Ready. No private MSYS2 or Windows PATH changes were made.'
+    } else {
+        Write-Host '[playground] Ready. No private MSYS2 or profile changes were made; Windows PATH was registered by request.'
+    }
+    Write-Host ('[playground] Source this from your external Bash terminal: . "' + $activationPath + '"')
 } elseif ($Profile -ieq 'dt-shell') {
     $activationPath = $PlaygroundRoot.Replace('\', '/') + '/activate-dt.sh'
     Write-Host ('[playground] Source this from d_t Bash (or add it to d_t .bashrc): . "' + $activationPath + '"')

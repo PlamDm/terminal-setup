@@ -119,7 +119,7 @@ foreach ($required in @(
 foreach ($required in @(
     'yazi() {',
     '--cwd-file',
-    'command yazi.cmd "$@"',
+    'command yazi "$@" --cwd-file "$pd_yazi_cwd_file"',
     'yazi-config-home.txt'
 )) {
     if (-not $environment.Contains($required)) {

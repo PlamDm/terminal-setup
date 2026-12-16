@@ -38,25 +38,38 @@ source /path/personal-tools/output/activate.sh
 ```
 
 On Windows, omitting `-Tools` selects Yazi, fzf, RustifiedGit, btop and VS Code;
-Git is added as a runtime dependency. WezTerm and other supported tools remain
-available through `-Tools` or `-Interactive`. VS Code is installed under
+these are installed from standalone EXE/ZIP packages without private MSYS2.
+WezTerm and other supported tools remain available through `-Tools` or
+`-Interactive`. VS Code is installed under
 `output\bin\vs_code`; launch `Code.exe` directly from that folder. Its
 portable `data` directory contains user settings and extensions, with default
 extensions `spmeesseman.vscode-taskexplorer` and
 `llvm-vs-code-extensions.vscode-clangd`. VS Code is not added to PATH or
 environment variables. Native-only selections such as VS Code, fzf, btop,
-Notepad++, PowerShell, Copilot, and Codex skip MSYS2. Interactive mode offers
-a Skip option that omits Bash, Git, tmux, Yazi, RustifiedGit, and WezTerm while
-installing remaining native tools. The Windows default still uses MSYS2 for
-its selected Yazi/RustifiedGit dependencies.
+Yazi, RustifiedGit, WezTerm, Notepad++, PowerShell, Copilot, and Codex skip
+private MSYS2. The native-only installer does not install Git; Yazi's Git
+features and RustifiedGit use Git already available in the target terminal.
+Except for VS Code-only installs, native-only installs create
+`output\activate-native.sh`, which you can source from another Bash terminal
+to add selected tools to that session without changing persistent PATH or
+profiles. This is the default for native-only installs; `-Activate`
+explicitly registers their CMD launchers on Windows user PATH:
+
+```bash
+. /path/to/personal-tools/output/activate-native.sh
+```
+
+Selecting Bash, Git, tmux, optional Yazi helpers, or RustifiedGit development
+uses MSYS2. In interactive mode, Skip omits only Bash, Git and tmux; selected
+Yazi, RustifiedGit and WezTerm remain installed as native tools.
 The Unix installers still select the full supported set when `--tools` is
 omitted.
 Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
 `rustifiedgit`, `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and
 `pwsh`. Selecting Copilot on Windows also selects its private PowerShell 7
-dependency. Windows non-profile installs use a private MSYS2 runtime; its
-default package selection includes Git but no compiler toolchain or Yazi helper
-closure.
+dependency. Windows private MSYS2 is provisioned only when Bash, managed Git,
+tmux, `-WithYaziHelpers` or `-RustifiedGitDev` is selected. The prebuilt Windows
+Yazi and RustifiedGit releases and the WezTerm ZIP do not require it.
 
 Use `-WithYaziHelpers` when you want Yazi's optional MSYS2 preview/search
 dependencies. This installs the larger helper closure, but still does not
@@ -154,20 +167,21 @@ bash installer/install.sh --interactive
 ```
 
 Use arrows and Enter to choose a folder, then Space to toggle tools and Enter
-to continue. The MSYS2 choice follows tool selection; Skip is the first choice
-and can also be selected with `S`. It omits MSYS2-dependent tools and continues
-with native selections. Status distinguishes managed tools from commands
+to continue. Skip is the first MSYS2 choice and can also be selected with `S`.
+It omits only Bash, Git and tmux while installing selected native Yazi,
+RustifiedGit and WezTerm. Status distinguishes managed tools from commands
 available elsewhere. Selecting a tool installs its managed copy; an unrelated
 command on PATH is not a clean-bootstrap dependency.
 Bash is optional in the tool menu; leave it unchecked when you do not need an
 MSYS2 Bash shell.
 
-On Windows, when WezTerm is selected, the installer also offers a final setup
-step for a separate d_t console launcher. It prompts for the d_t root and
-creates `output\bin\wezterm\wezterm-dt.cmd` and a current-user Start
-Menu shortcut named `WezTerm d_t`, using the managed WezTerm icon. The launcher
-opens d_t's MSYS2 Bash environment in WezTerm, loads d_t's Bash startup files,
-then activates this playground's tools. The existing
+On Windows, an MSYS2-backed WezTerm selection also offers a final setup step
+for a separate d_t console launcher. It prompts for the d_t root and creates
+`output\bin\wezterm\wezterm-dt.cmd` and a current-user Start Menu shortcut
+named `WezTerm d_t`, using the managed WezTerm icon. The launcher opens d_t's
+MSYS2 Bash environment in WezTerm, loads d_t's Bash startup files, then
+activates this playground's tools. Native-only WezTerm installs do not create
+that Bash launcher and use the native WezTerm config. The existing
 `output\bin\wezterm\wezterm.cmd` remains the self-contained playground
 console. To configure or regenerate the d_t launcher independently, run
 `.\installer\configure-devtools-console.ps1`; pass `-DevToolsRoot` to skip the
@@ -291,6 +305,7 @@ personal-tools/
     configure-paths.ps1          Windows Yazi runtime helper
     set-yazi-config-home.cmd     Windows Yazi launcher helper
     activate.sh / activate.ps1   session-only activation
+    activate-native.sh           native tools for an external Bash terminal
     bin/                         managed/external tool launchers
       wezterm/                   WezTerm and d_t launchers
     scripts/                     personal scripts (pt_ command prefix)
@@ -423,11 +438,12 @@ registration and is outside the default folder-only contract.
 
 ## Existing installations and limitations
 
-Fresh Windows installation uses private MSYS2 unless reuse is explicitly
-requested with `-Msys2Root`, `-Msys2SearchPath` or `-UseExistingMsys2`
-(equivalent Bash options exist). The `dt-shell` profile automatically reuses
-d_t MSYS2 in read-only mode. Reuse is **not** a self-contained transferable
-bundle. Keep the destination outside the reused MSYS2 folder.
+Windows installs use private MSYS2 only when Bash, Git, tmux, optional Yazi
+helpers or RustifiedGit development are selected. Native Yazi, RustifiedGit
+runtime and WezTerm packages can be installed and sourced into an external
+Bash terminal without private MSYS2. The `dt-shell` profile instead reuses d_t
+MSYS2 in read-only mode. Reuse is **not** a self-contained transferable bundle.
+Keep the destination outside the reused MSYS2 folder.
 
 Existing Windows application versions are preserved, not silently upgraded.
 Only missing MSYS2 packages are installed. A pre-transaction guard rejects
