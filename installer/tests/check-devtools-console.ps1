@@ -106,6 +106,16 @@ try {
     Assert ($defaultWeztermConfig.Contains('config.enable_kitty_graphics = false')) 'The installer default does not disable Kitty graphics.'
     Assert ($defaultWeztermConfig.Contains("config.font = wezterm.font('Lucida Console')")) 'The installer default does not use the requested font.'
     Assert ($defaultWeztermConfig.Contains('config.font_size = 10.0')) 'The installer default does not use the requested font size.'
+    Assert ($defaultWeztermConfig.Contains("os.getenv('PD_NO_PRIVATE_MSYS2') == '1'") -and
+        $templateWeztermConfig.Contains("os.getenv('PD_NO_PRIVATE_MSYS2') == '1'")) `
+        'The WezTerm defaults do not support native-only launches.'
+    $nativeWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'templates\wezterm\wezterm-native.lua'))
+    Assert ($nativeWeztermConfig.Contains('environment.MSYSTEM = nil') -and
+        $nativeWeztermConfig.Contains('environment.PD_MSYS2_READY = nil') -and
+        $nativeWeztermConfig.Contains('environment.PD_PLAYGROUND_MSYS2_ROOT = nil') -and
+        $nativeWeztermConfig.Contains("os.getenv('COMSPEC') or 'cmd.exe'") -and
+        $nativeWeztermConfig.Contains("dofile(root .. '/config/wezterm/wezterm.lua')")) `
+        'The native-only WezTerm overlay does not preserve user config without private MSYS2.'
     Assert ($defaultWeztermConfig.Contains("key = 'LeftArrow'")) 'The installer default is missing the requested tab shortcuts.'
     Assert ($templateWeztermConfig -ceq $defaultWeztermConfig) 'The installed WezTerm template differs from its default configuration.'
     $launcherContent = [IO.File]::ReadAllText($launcher)

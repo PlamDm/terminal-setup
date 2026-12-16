@@ -5,6 +5,7 @@ param([switch] $VSCodeFixtureOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $PlaygroundRoot = Join-Path $PSScriptRoot '..\.ci-portable'
 $PlaygroundRoot = [IO.Path]::GetFullPath($PlaygroundRoot)
 $installRoot = Join-Path $PlaygroundRoot 'install'
@@ -23,7 +24,10 @@ $Offline = $false
 if ($env:GITHUB_TOKEN) { $headers.Authorization = 'Bearer ' + $env:GITHUB_TOKEN }
 $previousUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $savedEnvironment = @{}
-$names = @('PD_PWSH_EXE', 'PD_COPILOT_EXE', 'PD_NOTEPAD_EXE', 'VSCODE_PORTABLE', 'PD_CODE_EXE')
+$names = @(
+    'PD_PWSH_EXE', 'PD_COPILOT_EXE', 'PD_NOTEPAD_EXE', 'VSCODE_PORTABLE', 'PD_CODE_EXE',
+    'PD_FZF_EXE', 'PD_BTOP_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_RUSTIFIEDGIT_EXE', 'PD_WEZTERM_EXE'
+)
 foreach ($name in $names) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
     $parseErrors = $null
@@ -33,8 +37,10 @@ try {
     if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
     foreach ($name in @('Invoke-Checked', 'Get-GitHubRelease', 'Save-Asset', 'Find-InstalledTool',
         'Get-PDCommandGroup', 'Get-PDManagedPathEntries', 'Install-ZipTool',
-        'Write-WindowsLaunchers', 'Write-PDNativeWindowsCommandManifest', 'Configure-Btop',
-        'Install-Msys2', 'Test-Msys2Installation', 'Test-PDSelected')) {
+        'Write-WindowsLaunchers', 'Write-PDNativeWindowsCommandManifest', 'Write-PDNativeBashActivation',
+        'Copy-PDWindowsNativeConfiguration', 'Copy-PDWindowsMissingTree', 'Copy-PDWindowsRuntimeHelpers',
+        'Write-YaziIntegrationLaunchers', 'Configure-Btop', 'Install-Msys2', 'Test-Msys2Installation',
+        'Test-PDSelected')) {
         $function = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
@@ -291,34 +297,89 @@ try {
             throw 'VS Code did not install only the missing default extension into portable data.'
         }
 
-        $previousFzf = [Environment]::GetEnvironmentVariable('PD_FZF_EXE', 'Process')
-        $previousBtop = [Environment]::GetEnvironmentVariable('PD_BTOP_EXE', 'Process')
+        $nativeEnvironmentNames = @(
+            'PD_FZF_EXE', 'PD_BTOP_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE',
+            'PD_RUSTIFIEDGIT_EXE', 'PD_WEZTERM_EXE', 'PD_GHS_COMPDB_ROOT',
+            'PD_PLAYGROUND_PATH_DEPTH'
+        )
+        $nativeEnvironment = @{}
+        foreach ($name in $nativeEnvironmentNames) {
+            $nativeEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        }
         try {
             $fzf = Join-Path $installRoot 'fzf\fixture\fzf.exe'
-            $btop = Join-Path $installRoot 'btop\fixture\btop.exe'
-            foreach ($path in @($fzf, $btop)) {
+            $btop = Join-Path $installRoot 'btop\fixture\btop4win.exe'
+            $yazi = Join-Path $installRoot 'yazi\fixture\yazi.exe'
+            $ya = Join-Path $installRoot 'yazi\fixture\ya.exe'
+            $rustifiedGit = Join-Path $installRoot 'rustifiedgit\fixture\rustifiedgit.exe'
+            $wezterm = Join-Path $installRoot 'wezterm\fixture\wezterm.exe'
+            $weztermGui = Join-Path $installRoot 'wezterm\fixture\wezterm-gui.exe'
+            $notepad = Join-Path $installRoot 'notepad++\fixture\notepad++.exe'
+            foreach ($path in @($fzf, $btop, $yazi, $ya, $rustifiedGit, $wezterm, $weztermGui, $notepad)) {
                 [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
                 [IO.File]::WriteAllText($path, 'native fixture')
+            }
+            $externalMsysRoot = Join-Path $vsCodeFixtureRoot 'external-msys'
+            $externalCommands = @(
+                (Join-Path $externalMsysRoot 'usr\bin\bash.exe'),
+                (Join-Path $externalMsysRoot 'usr\bin\git.exe'),
+                (Join-Path $externalMsysRoot 'usr\bin\tmux.exe'),
+                (Join-Path $externalMsysRoot 'ucrt64\bin\fd.exe')
+            )
+            foreach ($path in $externalCommands) {
+                [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+                [IO.File]::WriteAllText($path, 'external MSYS fixture')
             }
             [IO.Directory]::CreateDirectory((Join-Path $binDirectory 'code')) | Out-Null
             [IO.File]::WriteAllText(
                 (Join-Path $binDirectory 'code\code.cmd'),
                 "@echo off`r`nrem Managed by terminal-setup.`r`n"
             )
-            [IO.File]::WriteAllText(
-                (Join-Path $stateDirectory 'windows-commands.tsv'),
-                "code`tinstall/vscode/Code.exe`nnotepad++`tinstall/notepad++/notepad++.exe`n"
-            )
+            [IO.File]::WriteAllLines((Join-Path $stateDirectory 'windows-commands.tsv'), @(
+                "bash`t$($externalCommands[0])",
+                "git`t$($externalCommands[1])",
+                "tmux`t$($externalCommands[2])",
+                "fd`t$($externalCommands[3])",
+                "code`tinstall/vscode/Code.exe",
+                "notepad++`tinstall/notepad++/fixture/notepad++.exe"
+            ))
             $env:PD_FZF_EXE = $fzf
             $env:PD_BTOP_EXE = $btop
-            $selectedTools = @('fzf', 'btop')
-            Write-PDNativeWindowsCommandManifest
+            $env:PD_YAZI_EXE = $yazi
+            $env:PD_YA_EXE = $ya
+            $env:PD_RUSTIFIEDGIT_EXE = $rustifiedGit
+            $env:PD_WEZTERM_EXE = $wezterm
+            $env:PD_GHS_COMPDB_ROOT = $null
+            $selectedTools = @('fzf', 'btop', 'yazi', 'rustifiedgit', 'wezterm')
+            $yaziConfig = Join-Path $configDirectory 'yazi\yazi.toml'
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $yaziConfig)) | Out-Null
+            [IO.File]::WriteAllText($yaziConfig, 'preserve user yazi config')
+            Copy-PDWindowsNativeConfiguration -InstallerRoot $repository
+            Copy-PDWindowsRuntimeHelpers -InstallerRoot $repository
+            if ([IO.File]::ReadAllText($yaziConfig) -cne 'preserve user yazi config') {
+                throw 'Native-only setup overwrote an existing Yazi configuration.'
+            }
+            $nativeWezTermConfig = Join-Path $configDirectory 'wezterm\wezterm-native.lua'
+            if (-not (Test-Path -LiteralPath $nativeWezTermConfig -PathType Leaf)) {
+                throw 'Native-only setup did not seed the WezTerm no-MSYS2 configuration.'
+            }
+            Write-PDNativeWindowsCommandManifest -NoMsys2 -Msys2Roots @($msysRoot, $externalMsysRoot)
             $nativeManifest = [IO.File]::ReadAllText((Join-Path $stateDirectory 'windows-commands.tsv'))
+            if (-not (Test-Path -LiteralPath $notepad -PathType Leaf)) {
+                throw "The preserved native command fixture is missing: $notepad"
+            }
             if ($nativeManifest -match '(?m)^code\t' -or
                 -not $nativeManifest.Contains("fzf`t") -or
                 -not $nativeManifest.Contains("btop`t") -or
-                -not $nativeManifest.Contains("notepad++`t")) {
-                throw 'The native-only manifest did not replace selected commands and preserve unselected ones.'
+                -not $nativeManifest.Contains("yazi`t") -or
+                -not $nativeManifest.Contains("ya`t") -or
+                -not $nativeManifest.Contains("rustifiedgit`t") -or
+                -not $nativeManifest.Contains("wezterm`t") -or
+                -not $nativeManifest.Contains("notepad++`t") -or
+                $nativeManifest -match '(?m)^(bash|git|tmux|fd)\t' -or
+                $nativeManifest.Contains('external-msys')) {
+                throw ('The native-only manifest did not retain standalone tools and exclude MSYS2 commands: ' +
+                    $nativeManifest)
             }
             if (Test-Path -LiteralPath (Join-Path $binDirectory 'code\code.cmd')) {
                 throw 'The obsolete managed Code launcher was not removed.'
@@ -326,16 +387,51 @@ try {
             if (Test-Path -LiteralPath $msysRoot) {
                 throw 'The native-only fixture unexpectedly created an MSYS2 runtime.'
             }
-            Write-WindowsLaunchers
-            foreach ($launcher in @('fzf\fzf.cmd', 'btop\btop.cmd')) {
+            Write-WindowsLaunchers -NoMsys2
+            Write-YaziIntegrationLaunchers
+            $nativeActivation = Join-Path $PlaygroundRoot 'activate-native.sh'
+            Write-PDNativeBashActivation -TemplatePath (Join-Path $repository 'lib\native-activate.sh')
+            if (-not (Test-Path -LiteralPath $nativeActivation -PathType Leaf) -or
+                -not [IO.File]::ReadAllText($nativeActivation).Contains(
+                    '# Managed by terminal-setup native-only activation.')) {
+                throw 'Native-only setup did not create its sourceable Bash activation.'
+            }
+            foreach ($launcher in @(
+                'fzf\fzf.cmd', 'btop\btop.cmd', 'yazi\yazi.cmd',
+                'yazi\ya.cmd', 'rustifiedgit\rustifiedgit.cmd', 'wezterm\wezterm.cmd'
+            )) {
                 $launcherText = [IO.File]::ReadAllText((Join-Path $binDirectory $launcher))
                 if ($launcherText.Contains('PD_MSYS2_ROOT') -or $launcherText.Contains('MSYSTEM=')) {
                     throw "The native-only launcher contains MSYS2 settings: $launcher"
                 }
             }
+            $rustifiedGitLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'rustifiedgit\rustifiedgit.cmd'))
+            if (-not $rustifiedGitLauncher.Contains('if not defined HOME set "HOME=%USERPROFILE%"') -or
+                $rustifiedGitLauncher.Contains('configured d_t home is unavailable')) {
+                throw 'The native RustifiedGit launcher still requires private or configured d_t MSYS2.'
+            }
+            $weztermLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'wezterm\wezterm.cmd'))
+            if (-not $weztermLauncher.Contains('PD_NO_PRIVATE_MSYS2=1') -or
+                -not $weztermLauncher.Contains('wezterm-native.lua')) {
+                throw 'The native WezTerm launcher did not select the no-MSYS2 config.'
+            }
+            $bashCommand = Get-Command bash -ErrorAction SilentlyContinue
+            if ($bashCommand -and $bashCommand.Path) {
+                & $bashCommand.Path -n $nativeActivation
+                if ($LASTEXITCODE -ne 0) { throw 'The generated native Bash activation failed syntax validation.' }
+                $bashPlatform = & $bashCommand.Path --noprofile --norc -c 'uname -s' 2>&1
+                if ($LASTEXITCODE -eq 0 -and ($bashPlatform -join "`n") -match '(?i)(MSYS|MINGW|CYGWIN)') {
+                    $activationProbe = '. "$1" || exit $?; type yazi >/dev/null 2>&1 && type rustifiedgit >/dev/null 2>&1 && type wezterm >/dev/null 2>&1'
+                    & $bashCommand.Path --noprofile --norc -c $activationProbe bash $nativeActivation
+                    if ($LASTEXITCODE -ne 0) {
+                        throw 'Sourcing activate-native.sh did not expose the selected native tools.'
+                    }
+                }
+            }
         } finally {
-            [Environment]::SetEnvironmentVariable('PD_FZF_EXE', $previousFzf, 'Process')
-            [Environment]::SetEnvironmentVariable('PD_BTOP_EXE', $previousBtop, 'Process')
+            foreach ($name in $nativeEnvironmentNames) {
+                [Environment]::SetEnvironmentVariable($name, $nativeEnvironment[$name], 'Process')
+            }
         }
     } finally {
         Set-Item Function:Get-PDPackage -Value $originalGetPDPackage

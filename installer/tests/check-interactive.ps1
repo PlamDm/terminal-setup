@@ -47,13 +47,13 @@ $expectedRoot = Join-Path (Split-Path -Parent $repository) 'output'
 Assert (($defaultPreview -join "`n").Contains("Preview only; root: $expectedRoot")) `
     'The Windows install root does not default to the repository output folder.'
 $defaultPlan = $defaultPreview -join "`n"
-$expectedDefaultTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode', 'git')
+$expectedDefaultTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode')
 $missingDefaultTools = @($expectedDefaultTools | Where-Object { -not $defaultPlan.Contains($_) })
 Assert ($defaultPlan.Contains('Selected tools and dependencies:') -and
     $missingDefaultTools.Count -eq 0) `
-    'The Windows default does not select the portable tools and their Git dependency.'
-Assert ($defaultPlan.Contains('Use private MSYS2')) `
-    'The Windows default does not explain that it uses private MSYS2.'
+    'The Windows default does not select the standalone native tools.'
+Assert ($defaultPlan.Contains('Skip MSYS2')) `
+    'The Windows default does not explain that its selected tools do not require MSYS2.'
 Assert ($defaultPlan.Contains('Skip the large optional MSYS2 Yazi preview/search helper packages.')) `
     'The Windows default does not explain that optional Yazi helpers are skipped.'
 $vscodePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
@@ -66,7 +66,7 @@ Assert ($vscodePlan.Contains('Selected tools and dependencies: vscode') -and
     -not $vscodePlan.Contains('Use private MSYS2')) `
     'The VS Code-only install did not skip MSYS2 and shell activation.'
 $nativePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-    -File (Join-Path $repository 'install.ps1') -DryRun -Tools fzf,btop,notepadpp 2>&1
+    -File (Join-Path $repository 'install.ps1') -DryRun -Tools yazi,rustifiedgit,wezterm,fzf,btop,notepadpp 2>&1
 Assert ($LASTEXITCODE -eq 0 -and ($nativePreview -join "`n").Contains('Skip MSYS2')) `
     'Native-only tool selections did not skip MSYS2.'
 $devPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
@@ -80,8 +80,9 @@ $runtimePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Tools rustifiedgit 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit runtime dry run failed.'
 $runtimePlan = $runtimePreview -join "`n"
-Assert ($runtimePlan.Contains('git') -and $runtimePlan.Contains('rustifiedgit')) `
-    'RustifiedGit runtime selection did not include its Git dependency.'
+Assert ($runtimePlan.Contains('rustifiedgit') -and $runtimePlan.Contains('Skip MSYS2') -and
+    -not $runtimePlan.Contains('Selected tools and dependencies: rustifiedgit, git')) `
+    'The standalone RustifiedGit runtime unexpectedly requires private MSYS2 or managed Git.'
 $dtPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
     -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
@@ -94,8 +95,8 @@ Assert ($dtPlan.Contains('Reuse d_t MSYS2 read-only')) `
 $interactivePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Interactive 2>&1
 Assert ($LASTEXITCODE -eq 0 -and
-    ($interactivePreview -join "`n").Contains('MSYS2 selection follows the tool menu')) `
-    'The interactive preview does not show that MSYS2 is chosen after tool selection.'
+    ($interactivePreview -join "`n").Contains('MSYS2 is only needed for Bash, Git, tmux')) `
+    'The interactive preview does not explain which selections require MSYS2.'
 $dtOverride = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
     -Tools yazi,fzf -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
@@ -159,7 +160,7 @@ Assert ($msysMenuFunction.Extent.Text.Contains("S { if (`$AllowSkip) { return 's
     'The MSYS2 menu does not provide the S-key Skip shortcut.'
 foreach ($name in @(
     'Test-PDSelected', 'Resolve-PDSelectedTools', 'Test-PDVSCodeOnlySelection',
-    'Test-PDNeedsMsys2', 'Remove-PDMSYS2DependentTools'
+    'Test-PDNeedsMsys2', 'Remove-PDMSYS2DependentTools', 'Add-PDPrivateMsys2Dependencies'
 )) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -177,10 +178,12 @@ Assert (Test-PDSelected 'copilot') 'The selected Copilot feature was not enabled
 Assert (Test-PDSelected 'pwsh') 'Copilot did not select its PowerShell 7 dependency.'
 Assert (-not (Test-PDSelected 'vscode')) 'An unselected tool was enabled.'
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('rustifiedgit'))
+Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -notcontains 'git') `
+    'Standalone RustifiedGit incorrectly selected managed Git.'
+$selectedTools = @(Add-PDPrivateMsys2Dependencies -SelectedTools @('rustifiedgit'))
 Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -contains 'git') `
-    'RustifiedGit installation did not include Git in the resolved selection.'
-Assert (Test-PDSelected 'git') 'RustifiedGit did not enable its Git dependency.'
-$selectedTools = @(Resolve-PDSelectedTools -SelectedTools @('rustifiedgit') -DtShellProfile)
+    'A private MSYS2 install did not include Git for RustifiedGit.'
+$selectedTools = @(Add-PDPrivateMsys2Dependencies -SelectedTools @('rustifiedgit') -DtShellProfile)
 Assert ($selectedTools -contains 'rustifiedgit' -and $selectedTools -notcontains 'git') `
     'The d_t-shell profile unnecessarily selected a private Git package.'
 Assert (-not (Test-PDRequiredTool -Id 'bash')) `
@@ -193,22 +196,29 @@ Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selec
 Assert (Test-PDVSCodeOnlySelection -SelectedTools @('vscode')) `
     'The VS Code-only selection was not recognized.'
 Assert (-not (Test-PDVSCodeOnlySelection -SelectedTools @('vscode', 'yazi'))) `
-    'A selection with Yazi incorrectly skipped MSYS2.'
+    'A selection with Yazi was incorrectly recognized as VS Code-only.'
 Assert (-not (Test-PDVSCodeOnlySelection -SelectedTools @('vscode') -Profile 'dt-shell')) `
     'The d_t profile incorrectly skipped its read-only MSYS2 integration.'
-$nativeTools = @('vscode', 'fzf', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex')
+$nativeTools = @(
+    'vscode', 'fzf', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex',
+    'yazi', 'rustifiedgit', 'wezterm'
+)
 Assert (-not (Test-PDNeedsMsys2 -SelectedTools $nativeTools)) `
     'Native Windows tools incorrectly required MSYS2.'
+Assert (Test-PDNeedsMsys2 -SelectedTools @('yazi') -WithYaziHelpers) `
+    'Yazi helper packages did not require MSYS2.'
 Assert (Test-PDNeedsMsys2 -SelectedTools @('bash')) `
     'Bash did not request MSYS2.'
+Assert (Test-PDNeedsMsys2 -SelectedTools @('git')) `
+    'Managed Git did not request MSYS2.'
 Assert (Test-PDNeedsMsys2 -SelectedTools @('vscode') -Profile 'dt-shell') `
     'The d_t profile did not preserve its MSYS2 requirement.'
 $skipSelection = Remove-PDMSYS2DependentTools -SelectedTools @(
     'bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm', 'vscode', 'fzf'
 )
-Assert ((($skipSelection.SelectedTools -join ',') -ceq 'vscode,fzf') -and
-    @($skipSelection.SkippedTools).Count -eq 6) `
-    'Skipping MSYS2 did not retain the native tools and skip dependent tools.'
+Assert ((($skipSelection.SelectedTools -join ',') -ceq 'yazi,rustifiedgit,wezterm,vscode,fzf') -and
+    (($skipSelection.SkippedTools -join ',') -ceq 'bash,git,tmux')) `
+    'Skipping MSYS2 did not retain standalone tools while omitting only runtime-dependent selections.'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('terminal-interactive-' + [Guid]::NewGuid().ToString('N'))
 $externalMsys = Join-Path ([IO.Path]::GetTempPath()) ('terminal-external-msys-' + [Guid]::NewGuid().ToString('N'))

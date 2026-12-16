@@ -463,7 +463,7 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
     $nestedRoot = Join-Path $msysRoot 'must-not-create'
     $ErrorActionPreference = 'Continue'
     $output = & powershell.exe -NoProfile -File (Join-Path $repository 'install.ps1') `
-        -Msys2Root $msysRoot -PlaygroundRoot $nestedRoot 2>&1
+        -Tools git -Msys2Root $msysRoot -PlaygroundRoot $nestedRoot 2>&1
     $exitCode = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     Assert ($exitCode -ne 0 -and ($output -join "`n").Contains('outside the existing MSYS2')) 'Setup allowed a playground inside existing MSYS2.'

@@ -135,6 +135,10 @@ public class PackageFixture {
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-PDSelected'
     }, $true)
     Set-Item Function:Test-PDSelected $selectedDefinition.Body.GetScriptBlock()
+    $msysDefinition = $ast.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-Msys2Installation'
+    }, $true)
+    Set-Item Function:Test-Msys2Installation $msysDefinition.Body.GetScriptBlock()
     $Interactive = $false
     $OnlyCodex = $false
     $selectedTools = @('yazi', 'fzf', 'rustifiedgit', 'git')
