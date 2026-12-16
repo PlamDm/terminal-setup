@@ -146,7 +146,7 @@ case "$PD_PROFILE" in
     [ "$PD_ACTIVATE" -ne 1 ] || die "--profile dt-shell uses its sourceable activation script instead of persistent PATH changes."
     if [ "$PD_SELECTION_MODE" != explicit ]; then
       PD_SELECTION_MODE=explicit
-      PD_SELECTED_TOOLS='yazi,fzf,btop,rustifiedgit'
+      PD_SELECTED_TOOLS='yazi,fzf,btop,rustifiedgit,vscode'
     fi
     PD_MSYS2_READ_ONLY=1 ;;
   *) die "Unknown profile: $PD_PROFILE. Supported profiles: dt-shell." ;;
@@ -342,7 +342,7 @@ install_windows_tools() {
   fi
   export PATH="$PD_TOOL_BIN:/usr/bin:$PATH"
   PD_WEZTERM=""; PD_BTOP=""; PD_FZF=""; PD_YAZI=""; PD_YA=""; PD_RUSTIFIEDGIT=""; PD_GIT=""
-  PD_COPILOT=""; PD_CODE=""; PD_NOTEPAD=""; PD_PWSH=""
+  PD_COPILOT=""; PD_NOTEPAD=""; PD_PWSH=""
   if pd_selected git; then
     if [ -x "${PD_MSYS2_ROOT%/}/usr/bin/git.exe" ]; then
       PD_GIT="${PD_MSYS2_ROOT%/}/usr/bin/git.exe"
@@ -373,10 +373,6 @@ install_windows_tools() {
   if pd_selected copilot; then
     [ -n "${PD_COPILOT_EXE:-}" ] || die "Copilot CLI was selected but its executable path was not provided."
     PD_COPILOT="$(cygpath -u -U "$PD_COPILOT_EXE")"
-  fi
-  if pd_selected vscode; then
-    [ -n "${PD_CODE_EXE:-}" ] || die "VS Code was selected but its executable path was not provided."
-    PD_CODE="$(cygpath -u -U "$PD_CODE_EXE")"
   fi
   if pd_selected notepadpp; then
     [ -n "${PD_NOTEPAD_EXE:-}" ] || die "Notepad++ was selected but its executable path was not provided."
@@ -454,7 +450,7 @@ pd_windows_command_selected() {
       pd_selected "$1" ;;
     ya|file|ffmpeg|ffprobe|7z|7zz|jq|pdftoppm|pdftotext|pdfinfo|fd|rg|zoxide|resvg|magick|xclip|wl-copy|wl-paste|gio)
       pd_selected yazi ;;
-    code) pd_selected vscode ;;
+    code) return 1 ;;
     'notepad++') pd_selected notepadpp ;;
     pwsh) pd_selected pwsh ;;
     *) return 1 ;;
@@ -487,12 +483,16 @@ if [ "$PD_OS" = windows ]; then
   if [ -f "$PD_ROOT/state/windows-commands.tsv" ]; then
     cp "$PD_ROOT/state/windows-commands.tsv" "$PD_TEMP/windows-commands.previous.tsv"
   fi
+  if [ -f "$PD_TEMP/windows-commands.previous.tsv" ] &&
+      awk -F '\t' '$1 == "code" { found = 1 } END { exit !found }' "$PD_TEMP/windows-commands.previous.tsv"; then
+    unregister_command code
+  fi
   if [ "$PD_SELECTION_MODE" = explicit ] || [ "$PD_ONLY_CODEX" -eq 1 ]; then
     : > "$PD_TEMP/windows-commands.tsv"
     if [ -f "$PD_TEMP/windows-commands.previous.tsv" ]; then
       while IFS=$'\t' read -r pd_name pd_target; do
         [ -n "$pd_name" ] || continue
-        if ! pd_windows_command_selected "$pd_name"; then
+        if [ "$pd_name" != code ] && ! pd_windows_command_selected "$pd_name"; then
           printf '%s\t%s\n' "$pd_name" "$pd_target" >> "$PD_TEMP/windows-commands.tsv"
         fi
       done < "$PD_TEMP/windows-commands.previous.tsv"
@@ -533,7 +533,6 @@ if [ "$PD_OS" = windows ]; then
     else register_available_command rustifiedgit "$PD_INSTALL/rustifiedgit/bin/rustifiedgit.exe"; fi
   fi
   if pd_selected copilot; then register_command copilot "$PD_COPILOT"; fi
-  if pd_selected vscode; then register_command code "$PD_CODE"; fi
   if pd_selected notepadpp; then register_command 'notepad++' "$PD_NOTEPAD"; fi
   if pd_selected pwsh; then register_command pwsh "$PD_PWSH"; fi
 else

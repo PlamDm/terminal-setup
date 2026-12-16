@@ -72,7 +72,7 @@ $dtPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The d_t-shell profile dry run failed.'
 $dtPlan = $dtPreview -join "`n"
-Assert ($dtPlan.Contains('Selected tools and dependencies: fzf, yazi, rustifiedgit, btop')) `
+Assert ($dtPlan.Contains('Selected tools and dependencies: fzf, yazi, rustifiedgit, btop, vscode')) `
     'The d_t-shell profile selected the wrong default tools.'
 Assert ($dtPlan.Contains('Reuse d_t MSYS2 read-only')) `
     'The d_t-shell profile did not select read-only MSYS2 reuse.'
@@ -118,8 +118,7 @@ Assert ($invalidRootExitCode -ne 0) 'The installer accepted a playground path co
 
 $ast = [Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $repository 'install.ps1'), [ref]$null, [ref]$null)
-foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools', 'Find-InstalledTool',
-    'Resolve-PDManualVSCodeSelection')) {
+foreach ($name in @('Test-PDSelected', 'Resolve-PDSelectedTools')) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
@@ -146,31 +145,13 @@ $selectedTools = @('vscode')
 Assert (Test-PDSelected 'vscode') 'The selected VS Code feature was not enabled.'
 Assert (-not (Test-PDSelected 'pwsh')) 'PowerShell 7 was installed without selection or a dependent feature.'
 
-$manualRoot = Join-Path ([IO.Path]::GetTempPath()) ('terminal-manual-vscode-' + [Guid]::NewGuid().ToString('N'))
-try {
-    $PlaygroundRoot = $manualRoot
-    $installRoot = Join-Path $manualRoot 'install'
-    $manualVscode = Resolve-PDManualVSCodeSelection -SelectedTools @('vscode', 'yazi') -Offline
-    Assert ($manualVscode.Pending -and $manualVscode.SelectedTools -contains 'yazi' -and
-        $manualVscode.SelectedTools -notcontains 'vscode') `
-        'A missing VS Code selection was not deferred while retaining other tools.'
-    $manualExecutable = Join-Path $installRoot 'vscode\manual\Code.exe'
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $manualExecutable)) | Out-Null
-    [IO.File]::WriteAllText($manualExecutable, 'fixture')
-    $manualVscode = Resolve-PDManualVSCodeSelection -SelectedTools @('vscode', 'yazi') -Offline
-    Assert (-not $manualVscode.Pending -and $manualVscode.SelectedTools -contains 'vscode' -and
-        $manualVscode.SelectedTools -contains 'yazi') `
-        'A manually installed VS Code selection was not preserved for installation.'
-} finally {
-    if (Test-Path -LiteralPath $manualRoot) { Remove-Item -LiteralPath $manualRoot -Recurse -Force }
-}
-
 $root = Join-Path ([IO.Path]::GetTempPath()) ('terminal-interactive-' + [Guid]::NewGuid().ToString('N'))
 $externalMsys = Join-Path ([IO.Path]::GetTempPath()) ('terminal-external-msys-' + [Guid]::NewGuid().ToString('N'))
 try {
     $managedMsys = Join-Path $root 'install\msys2'
     $copilot = Join-Path $root 'install\copilot\v1\copilot.exe'
     $fzf = Join-Path $root 'install\fzf\v0.75.0\fzf.exe'
+    $code = Join-Path $root 'bin\vs_code\Code.exe'
     $git = Join-Path $managedMsys 'usr\bin\git.exe'
     $cargo = Join-Path $managedMsys 'ucrt64\bin\cargo.exe'
     $rustc = Join-Path $managedMsys 'ucrt64\bin\rustc.exe'
@@ -178,7 +159,7 @@ try {
     $yazi = Join-Path $root 'install\yazi\v26.9.1\yazi.exe'
     $rustifiedGit = Join-Path $root 'install\rustifiedgit\v0.1.3\rustifiedgit.exe'
     $externalFzf = Join-Path $externalMsys 'mingw64\bin\fzf.exe'
-    foreach ($path in @($copilot, $git, $cargo, $rustc, $tmux, $fzf, $yazi, $rustifiedGit, $externalFzf)) {
+    foreach ($path in @($copilot, $git, $cargo, $rustc, $tmux, $fzf, $code, $yazi, $rustifiedGit, $externalFzf)) {
         [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
         [IO.File]::WriteAllText($path, 'fixture')
     }
@@ -195,6 +176,8 @@ try {
     Assert $status.Managed 'A prebuilt Yazi executable was not marked as managed.'
     $status = Get-PDToolStatus -Id 'rustifiedgit' -PlaygroundRoot $root -MsysRoot $externalMsys
     Assert $status.Managed 'A prebuilt RustifiedGit executable was not marked as managed.'
+    $status = Get-PDToolStatus -Id 'vscode' -PlaygroundRoot $root -MsysRoot $externalMsys
+    Assert $status.Managed 'VS Code under bin\vs_code was not marked as managed.'
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
     if (Test-Path -LiteralPath $externalMsys) { Remove-Item -LiteralPath $externalMsys -Recurse -Force }

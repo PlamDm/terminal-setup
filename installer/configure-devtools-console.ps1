@@ -25,6 +25,7 @@ foreach ($line in [IO.File]::ReadAllLines($binLayoutPath)) {
         $parts[1] -notmatch '^[A-Za-z0-9+_-]+$') {
         throw "Invalid bin layout entry in $binLayoutPath."
     }
+    if ($parts[1] -in @('code', 'vs_code')) { continue }
     [void]$binGroups.Add($parts[1])
 }
 

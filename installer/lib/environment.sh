@@ -92,7 +92,10 @@ pd_path_depth() {
 }
 
 pd_managed_path_entries() {
-  local pd_depth pd_base pd_found_paths
+  local pd_depth pd_base pd_found_paths pd_is_windows=0
+  case "${PD_OS:-$(uname -s)}" in
+    windows|MSYS*|MINGW*|UCRT*|CYGWIN*) pd_is_windows=1 ;;
+  esac
   pd_depth="$(pd_path_depth)" || return 1
   printf '%s\n' "$PD_ROOT/bin"
   if [ -d "$PD_ROOT/scripts" ]; then
@@ -101,8 +104,13 @@ pd_managed_path_entries() {
   [ "$pd_depth" != 0 ] || return 0
   for pd_base in "$PD_ROOT/scripts" "$PD_ROOT/bin"; do
     [ -d "$pd_base" ] || continue
-    pd_found_paths="$(find "$pd_base" -mindepth 1 -maxdepth "$pd_depth" \
-      -path '*/__pycache__' -prune -o -type d -print)" || return 1
+    if [ "$pd_is_windows" -eq 1 ] && [ "$pd_base" = "$PD_ROOT/bin" ]; then
+      pd_found_paths="$(find "$pd_base" -mindepth 1 -maxdepth "$pd_depth" \
+        -path '*/__pycache__' -prune -o \( -name code -o -name vs_code \) -prune -o -type d -print)" || return 1
+    else
+      pd_found_paths="$(find "$pd_base" -mindepth 1 -maxdepth "$pd_depth" \
+        -path '*/__pycache__' -prune -o -type d -print)" || return 1
+    fi
     [ -n "$pd_found_paths" ] || continue
     printf '%s\n' "$pd_found_paths" | LC_ALL=C sort
   done
@@ -117,6 +125,12 @@ case "$_pd_playground_path_depth" in
     return 1 ;;
 esac
 _pd_playground_paths="$PD_PLAYGROUND_ROOT/bin"
+_pd_playground_is_msys=0
+case "${MSYSTEM:-}" in
+  MSYS*|MINGW*|UCRT*) _pd_playground_is_msys=1 ;;
+  *)
+    case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) _pd_playground_is_msys=1 ;; esac ;;
+esac
 if [ -d "$PD_PLAYGROUND_ROOT/scripts" ]; then
   _pd_playground_paths="$_pd_playground_paths:$PD_PLAYGROUND_ROOT/scripts"
 fi
@@ -132,6 +146,10 @@ if [ "$_pd_playground_path_depth" = 1 ] && [ -n "${BASH_VERSION:-}" ]; then
     for _pd_playground_path in "$_pd_playground_path_base"/*; do
       [ -d "$_pd_playground_path" ] && [ ! -L "$_pd_playground_path" ] || continue
       [ "${_pd_playground_path##*/}" != '__pycache__' ] || continue
+      if [ "$_pd_playground_is_msys" -eq 1 ] &&
+        [ "$_pd_playground_path_base" = "$PD_PLAYGROUND_ROOT/bin" ]; then
+        case "${_pd_playground_path##*/}" in code|vs_code) continue ;; esac
+      fi
       _pd_playground_paths="$_pd_playground_paths:$_pd_playground_path"
     done
   done
@@ -145,11 +163,20 @@ if [ "$_pd_playground_path_depth" = 1 ] && [ -n "${BASH_VERSION:-}" ]; then
 elif [ "$_pd_playground_path_depth" != 0 ]; then
   for _pd_playground_path_base in "$PD_PLAYGROUND_ROOT/scripts" "$PD_PLAYGROUND_ROOT/bin"; do
     [ -d "$_pd_playground_path_base" ] || continue
-    _pd_playground_found_paths="$(find "$_pd_playground_path_base" -mindepth 1 -maxdepth "$_pd_playground_path_depth" \
-      -path '*/__pycache__' -prune -o -type d -print)" || {
+    if [ "$_pd_playground_is_msys" -eq 1 ] &&
+      [ "$_pd_playground_path_base" = "$PD_PLAYGROUND_ROOT/bin" ]; then
+      _pd_playground_found_paths="$(find "$_pd_playground_path_base" -mindepth 1 -maxdepth "$_pd_playground_path_depth" \
+        -path '*/__pycache__' -prune -o \( -name code -o -name vs_code \) -prune -o -type d -print)" || {
+        printf 'terminal-setup: cannot scan managed PATH directories under %s\n' "$_pd_playground_path_base" >&2
+        return 1
+      }
+    else
+      _pd_playground_found_paths="$(find "$_pd_playground_path_base" -mindepth 1 -maxdepth "$_pd_playground_path_depth" \
+        -path '*/__pycache__' -prune -o -type d -print)" || {
       printf 'terminal-setup: cannot scan managed PATH directories under %s\n' "$_pd_playground_path_base" >&2
       return 1
-    }
+      }
+    fi
     if [ -n "$_pd_playground_found_paths" ]; then
       _pd_playground_found_paths="$(printf '%s\n' "$_pd_playground_found_paths" | LC_ALL=C sort)" || return 1
       while IFS= read -r _pd_playground_path; do
@@ -161,12 +188,6 @@ __PD_PATH_DIRECTORIES__
     fi
   done
 fi
-_pd_playground_is_msys=0
-case "${MSYSTEM:-}" in
-  MSYS*|MINGW*|UCRT*) _pd_playground_is_msys=1 ;;
-  *)
-    case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) _pd_playground_is_msys=1 ;; esac ;;
-esac
 if [ "$_pd_playground_path_depth" != 0 ] && [ "$_pd_playground_is_msys" -eq 1 ] &&
     [ -n "${PD_GHS_COMPDB_ROOT:-}" ]; then
   _pd_playground_ghs_compdb="$(cygpath -u "$PD_GHS_COMPDB_ROOT")" || {
@@ -324,19 +345,7 @@ yazi() {
   pd_yazi_status=0
   pd_yazi_system="$(uname -s)"
   case "$pd_yazi_system" in
-    MSYS*|MINGW*)
-      if command -v yazi.cmd >/dev/null 2>&1; then
-        pd_yazi_native_cwd="$(cygpath -m "$pd_yazi_cwd_file")" || {
-          rm -f -- "$pd_yazi_cwd_file"
-          return 1
-        }
-        (
-          export PD_YAZI_CWD_FILE="$pd_yazi_native_cwd"
-          command yazi.cmd "$@"
-        ) || pd_yazi_status=$?
-      else
-        command yazi "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$?
-      fi ;;
+    MSYS*|MINGW*) command yazi "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$? ;;
     *) command yazi "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$? ;;
   esac
   if [ -s "$pd_yazi_cwd_file" ]; then
@@ -387,9 +396,21 @@ begin
   if test -d "$PD_PLAYGROUND_ROOT/scripts"
     set -a pd_playground_paths "$PD_PLAYGROUND_ROOT/scripts"
   end
+  set -l pd_playground_is_msys 0
+  set -l pd_playground_system (uname -s)
+  if set -q MSYSTEM; and test -n "$MSYSTEM"
+    set pd_playground_system "$MSYSTEM"
+  end
+  if string match -q -r '^(MSYS|MINGW|UCRT|CYGWIN)' -- "$pd_playground_system"
+    set pd_playground_is_msys 1
+  end
   for pd_playground_base in "$PD_PLAYGROUND_ROOT/scripts" "$PD_PLAYGROUND_ROOT/bin"
     if test -d "$pd_playground_base"
-      set -l pd_playground_directories (find "$pd_playground_base" -mindepth 1 -maxdepth "$pd_playground_path_depth" -path '*/__pycache__' -prune -o -type d -print | sort)
+      if test "$pd_playground_is_msys" = 1; and test "$pd_playground_base" = "$PD_PLAYGROUND_ROOT/bin"
+        set -l pd_playground_directories (find "$pd_playground_base" -mindepth 1 -maxdepth "$pd_playground_path_depth" -path '*/__pycache__' -prune -o \( -name code -o -name vs_code \) -prune -o -type d -print | sort)
+      else
+        set -l pd_playground_directories (find "$pd_playground_base" -mindepth 1 -maxdepth "$pd_playground_path_depth" -path '*/__pycache__' -prune -o -type d -print | sort)
+      end
       or begin
         printf 'terminal-setup: cannot scan managed PATH directories under %s\n' "$pd_playground_base" >&2
         return 1
@@ -397,7 +418,7 @@ begin
       set -a pd_playground_paths $pd_playground_directories
     end
   end
-  if string match -q -r '^(MSYS|MINGW)' -- (uname -s)
+  if test "$pd_playground_is_msys" = 1
     if set -q PD_GHS_COMPDB_ROOT; and test -n "$PD_GHS_COMPDB_ROOT"
       set -l pd_playground_ghs_compdb (cygpath -u "$PD_GHS_COMPDB_ROOT")
       or begin
@@ -412,6 +433,7 @@ begin
       set -a pd_playground_paths "$pd_playground_ghs_compdb"
     end
   end
+  set -e pd_playground_is_msys pd_playground_system
   fish_add_path --move --prepend --path $pd_playground_paths
 end
 EOF
@@ -465,6 +487,7 @@ EOF
           ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Force } |
           Where-Object {
             $_.Name -ne '__pycache__' -and
+                ([IO.Path]::PathSeparator -ne ';' -or $_.Name -notin @('code', 'vs_code')) -and
                 -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
           } |
           Sort-Object -Property FullName
@@ -931,21 +954,7 @@ EOF
         printf 'exec "$_pd_target" "$@"\n' ;;
       code)
         if [ "${PD_OS:-}" = windows ]; then
-          printf 'export VSCODE_PORTABLE="$(cygpath -m "$PD_PLAYGROUND_ROOT/config/vscode")"\n'
-          cat <<'EOF'
-_pd_vscode_root="${_pd_target%/*}"
-_pd_vscode_cli=
-for _pd_vscode_candidate in "$_pd_vscode_root"/*/resources/app/out/cli.js; do
-  [ -f "$_pd_vscode_candidate" ] || continue
-  _pd_vscode_cli="$_pd_vscode_candidate"
-  break
-done
-if [ -z "$_pd_vscode_cli" ]; then
-  printf '%s\n' 'terminal-setup: VS Code CLI entry point is missing.' >&2
-  exit 1
-fi
-EOF
-          printf 'ELECTRON_RUN_AS_NODE=1 exec "$_pd_target" "$_pd_vscode_cli" --user-data-dir "$VSCODE_PORTABLE/user-data" --extensions-dir "$VSCODE_PORTABLE/extensions" "$@"\n'
+          printf 'exec "$_pd_target" "$@"\n'
         else
           printf 'export VSCODE_PORTABLE="$PD_PLAYGROUND_ROOT/config/vscode"\n'
           printf 'exec "$_pd_target" --user-data-dir "$PD_PLAYGROUND_ROOT/config/vscode/user-data" --extensions-dir "$PD_PLAYGROUND_ROOT/config/vscode/extensions" "$@"\n'

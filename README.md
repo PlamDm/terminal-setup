@@ -10,6 +10,8 @@ This repository separates installer source from its generated tool bundle:
 
 On Windows, the prebuilt Yazi release keeps its cache/state in Windows AppData;
 its executable and configuration remain under `personal-tools`.
+VS Code is installed under `personal-tools\bin\vs_code` in portable mode, with
+settings and extensions there and no VS Code PATH or environment registration.
 
 Run the installer from the repository root:
 
@@ -30,7 +32,7 @@ Windows runtime installs use the pinned RustifiedGit release executable;
 
 For the normal Windows d_t Bash environment, use
 `.\installer\install.ps1 -Profile dt-shell`. It installs the d_t profile's
-default CLI tools (`yazi`, `fzf`, `btop`, and `rustifiedgit`) under
+default CLI tools (`yazi`, `fzf`, `btop`, `rustifiedgit`, and `vscode`) under
 `personal-tools`, reuses d_t's MSYS2 without changing its packages, and creates
 `personal-tools\activate-dt.sh`. It does not edit d_t's `.bashrc`; source that
 file there manually (for example, `. /path/to/terminal-setup/personal-tools/activate-dt.sh`).

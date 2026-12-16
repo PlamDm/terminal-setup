@@ -25,6 +25,26 @@ function Add-Artifact {
     $sha = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     $lines.Add((@($Id, $Platform, $Tag, $sha, $url, $Archive, $Executable, $Repo) -join "`t"))
 }
+function Add-VSCodeExtensionArtifact {
+    param([string] $Id, [string] $Publisher, [string] $Name, [string] $Version)
+    $extensionId = $Publisher + '.' + $Name
+    $url = "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/$Publisher/vsextensions/$Name/$Version/vspackage"
+    $file = Join-Path $WorkDirectory "$Id.vsix"
+    if (-not (Test-Path -LiteralPath $file)) { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($file)
+    try {
+        $entry = $archive.GetEntry('extension/package.json')
+        if (-not $entry) { throw "Marketplace package has no extension manifest: $Id" }
+        $reader = New-Object IO.StreamReader($entry.Open())
+        try { $metadata = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        if (($metadata.publisher + '.' + $metadata.name) -cne $extensionId -or $metadata.version -cne $Version) {
+            throw "Marketplace package identity does not match the reviewed pin: $Id"
+        }
+    } finally { $archive.Dispose() }
+    $sha = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    $lines.Add((@($Id, 'windows-x64', $Version, $sha, $url, 'vsix', $extensionId, 'visualstudio-marketplace') -join "`t"))
+}
 Add-Artifact msys2 windows-x64 msys2/msys2-installer 2026-09-27 msys2-base-x86_64-20260927.sfx.exe sfx usr/bin/bash.exe
 Add-Artifact pwsh windows-x64 PowerShell/PowerShell v7.6.10 PowerShell-7.6.10-win-x64.zip zip pwsh.exe
 Add-Artifact btop windows-x64 aristocratos/btop4win v1.0.5 btop4win-x64.zip zip btop4win.exe
@@ -63,6 +83,8 @@ foreach ($platform in @('windows-x64', 'linux-x64', 'linux-arm64', 'macos-x64', 
     $codeExecutable = switch ($parts[0]) { windows { 'Code.exe' }; macos { 'Visual Studio Code.app/Contents/Resources/app/bin/code' }; linux { 'bin/code' } }
     $lines.Add((@('vscode', $platform, '1.146.0', $metadata.sha256hash, $metadata.url, $codeArchive, $codeExecutable, 'microsoft/vscode') -join "`t"))
 }
+Add-VSCodeExtensionArtifact vscode-taskexplorer spmeesseman vscode-taskexplorer 3.2.1
+Add-VSCodeExtensionArtifact vscode-clangd llvm-vs-code-extensions vscode-clangd 0.6.0
 [IO.File]::WriteAllLines((Join-Path $output 'artifacts.tsv'), $lines, [Text.Encoding]::ASCII)
 if ($Msys2Root) {
     $groups = @{

@@ -15,7 +15,7 @@ $Msys2ReadOnly = $false
 $script:widePackages = $false
 . (Join-Path $repository 'lib\packages.ps1')
 $names = @('PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PATH', 'BASH_ENV', 'HOME', 'PD_USER_HOME', 'TMPDIR',
-    'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE',
+    'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_COPILOT_EXE', 'PD_NOTEPAD_EXE',
     'PD_PWSH_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME',
     'PD_OS', 'PD_MSYS_FIXTURE_LOG', 'PD_MSYS_FIXTURE_PACKAGES',
     'PD_MSYS_FIXTURE_QUERY_FAIL', 'PD_MSYS_FIXTURE_CHANGE_EXISTING', 'PD_YAZI_HELPERS')
@@ -381,7 +381,6 @@ pd_install_rust
 pd_write_launcher tmux "${PD_MSYS2_ROOT%/}/usr/bin/tmux.exe"
 pd_write_launcher yazi "$PD_INSTALL/yazi/bin/yazi.exe"
 pd_write_launcher rustifiedgit "$PD_INSTALL/rustifiedgit/bin/rustifiedgit.exe"
-pd_write_launcher code "$PD_INSTALL/vscode/v1/Code.exe"
 install_portable_yazi_windows
 "$PD_ROOT/bin/tmux/tmux" --version
 "$PD_ROOT/bin/yazi/yazi" --version
@@ -389,9 +388,11 @@ export PD_WEZTERM_EXE="$(cygpath -w "$PD_INSTALL/wezterm/v1/wezterm.exe")"
 export PD_BTOP_EXE="$(cygpath -w "$PD_INSTALL/btop/v1/btop.exe")"
 export PD_COPILOT_EXE="$(cygpath -w "$PD_INSTALL/copilot/v1/copilot.exe")"
 export PD_PWSH_EXE="$(cygpath -w "$PD_INSTALL/powershell/v1/pwsh.exe")"
-export PD_CODE_EXE="$(cygpath -w "$PD_INSTALL/vscode/v1/Code.exe")"
 export PD_NOTEPAD_EXE="$(cygpath -w "$PD_INSTALL/notepad++/v1/notepad++.exe")"
 export PD_MSYS2_PACKAGES_READY=1
+mkdir -p "$PD_ROOT/state" "$PD_ROOT/bin/code" "$PD_ROOT/bin/vs_code"
+printf 'code\tinstall/vscode/v1/Code.exe\n' > "$PD_ROOT/state/windows-commands.tsv"
+printf '%s\n' '@echo off' 'rem Managed by terminal-setup.' > "$PD_ROOT/bin/code/code.cmd"
 PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --tools bash,git,tmux
 PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --only-codex
 '@)
@@ -404,16 +405,31 @@ PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSY
         $rustifiedgitLauncher.Contains('GIT_CONFIG_GLOBAL') -and
         $rustifiedgitLauncher.Contains('.gitconfig')) `
         'RustifiedGit shell launcher did not use configured d_t Git and Git config.'
-    $codeLauncher = [IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'bin\code\code'))
-    Assert ($codeLauncher.Contains('_pd_vscode_root="${_pd_target%/*}"') -and
-        $codeLauncher.Contains('ELECTRON_RUN_AS_NODE=1 exec "$_pd_target" "$_pd_vscode_cli" --user-data-dir "$VSCODE_PORTABLE/user-data" --extensions-dir "$VSCODE_PORTABLE/extensions" "$@"') -and
-        -not $codeLauncher.Contains('exec sh ')) `
-        'VS Code shell launcher did not use the native Electron CLI path.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $PlaygroundRoot 'bin\code\code'))) `
+        'The Windows VS Code executable should not have a PATH launcher.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $PlaygroundRoot 'bin\code\code.cmd'))) `
+        'The obsolete managed Windows Code launcher was not removed.'
     $text = ($output -join "`n").Replace('\', '/')
     Assert ($text.Contains($msysRoot.Replace('\', '/') + '/ucrt64/bin')) 'Launcher PATH did not resolve the root-mounted UCRT64 tools.'
     Assert ($text.Contains('YAZI_FILE_ONE=' + $msysRoot.Replace('\', '/') + '/usr/bin/file.exe')) 'Yazi launcher did not resolve its root-mounted file helper.'
     $manifest = [IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'))
     Assert ($manifest.Contains("tmux`t") -and $manifest.Contains("codex`t")) 'Codex-only setup lost the active versions of other tools.'
+    Assert ($manifest -notmatch '(?m)^code\t') 'The obsolete Windows Code command remained in the manifest.'
+    $pathProbe = Join-Path $PlaygroundRoot 'verify-powershell-path.ps1'
+    [IO.File]::WriteAllText($pathProbe, @'
+$root = $PSScriptRoot
+$env:PATH = 'C:\Windows\System32'
+$env:PD_PLAYGROUND_PATH_DEPTH = '1'
+$env:PD_GHS_COMPDB_ROOT = ''
+. (Join-Path $root 'config\shell\env-extra.ps1')
+$entries = $env:PATH -split [regex]::Escape([string][IO.Path]::PathSeparator)
+foreach ($directory in @((Join-Path $root 'bin\code'), (Join-Path $root 'bin\vs_code'))) {
+    if ($entries -contains $directory) { throw "VS Code directory entered PATH: $directory" }
+}
+if ($entries -notcontains (Join-Path $root 'bin\git')) { throw 'The PowerShell activation lost the managed Git directory.' }
+'@)
+    $pathProbeOutput = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $pathProbe 2>&1
+    Assert ($LASTEXITCODE -eq 0) ("PowerShell activation PATH check failed: " + ($pathProbeOutput -join "`n"))
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Root-mounted launchers changed existing MSYS2 files.'
     $portableRoot = ConvertTo-Msys2Path -Path $msysRoot
     $output = & $testBash --noprofile --norc $rootCheck.Replace('\', '/') $repository.Replace('\', '/') $unixPlayground $portableRoot 2>&1
@@ -509,7 +525,6 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
     $env:PD_WEZTERM_EXE = Join-Path $readOnlyRoot 'install\wezterm\v1\wezterm.exe'
     $env:PD_BTOP_EXE = Join-Path $readOnlyRoot 'install\btop\v1\btop.exe'
     $env:PD_COPILOT_EXE = Join-Path $readOnlyRoot 'install\copilot\v1\copilot.exe'
-    $env:PD_CODE_EXE = Join-Path $readOnlyRoot 'install\vscode\v1\Code.exe'
     $env:PD_NOTEPAD_EXE = Join-Path $readOnlyRoot 'install\notepad++\v1\notepad++.exe'
     $env:PD_PWSH_EXE = Join-Path $readOnlyRoot 'install\powershell\v1\pwsh.exe'
     $env:PD_YAZI_EXE = Join-Path $readOnlyYaziBin 'yazi.exe'

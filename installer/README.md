@@ -4,8 +4,10 @@ A folder-owned launcher and verified package installer for **Bash, Git, tmux,
 Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
 **Notepad++ and PowerShell 7 on Windows**. The Windows default favors portable
 binaries and skips Yazi's large optional MSYS2 helper packages; WezTerm is
-opt-in and VS Code is downloaded manually. WezTerm includes a private
-JetBrainsMono Nerd Font.
+opt-in. VS Code is installed directly under `personal-tools\bin\vs_code` in
+portable mode; its user data and extensions stay beside it, and it is not
+registered on PATH or in environment variables. Its default user extensions
+are Task Explorer and clangd. WezTerm includes a private JetBrainsMono Nerd Font.
 
 The default output is **the repository's `personal-tools` folder**, beside the
 `installer` folder, regardless of the current working directory. Installed
@@ -37,11 +39,13 @@ source /path/terminal-setup/personal-tools/activate.sh
 
 On Windows, omitting `-Tools` selects Yazi, fzf, RustifiedGit, btop and VS Code;
 Git is added as a runtime dependency. WezTerm and other supported tools remain
-available through `-Tools` or `-Interactive`. VS Code is not auto-downloaded:
-the installer opens its official download page, continues with other tools, and
-asks you to extract the Windows x64 ZIP under
-`personal-tools\install\vscode\manual`, then rerun to register it. The Unix
-installers still select the full supported set when `--tools` is omitted.
+available through `-Tools` or `-Interactive`. VS Code is installed under
+`personal-tools\bin\vs_code`; launch `Code.exe` directly from that folder. Its
+portable `data` directory contains user settings and extensions, with default
+extensions `spmeesseman.vscode-taskexplorer` and
+`llvm-vs-code-extensions.vscode-clangd`. VS Code is not added to PATH or
+environment variables. The Unix installers still select the full supported
+set when `--tools` is omitted.
 Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
 `rustifiedgit`, `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and
 `pwsh`. Selecting Copilot on Windows also selects its private PowerShell 7
@@ -69,11 +73,13 @@ For the normal Windows d_t Bash environment, use the `dt-shell` profile:
 bash installer/install.sh --profile dt-shell
 ```
 
-The profile defaults to `yazi,fzf,btop,rustifiedgit` (override with
+The profile defaults to `yazi,fzf,btop,rustifiedgit,vscode` (override with
 `-Tools` / `--tools`), reuses the configured d_t MSYS2 read-only, and installs
 the selected executables under `personal-tools` without installing packages
-into d_t. It uses the previously configured d_t root or `C:\MTC\d_t`; override
-it with `-DevToolsRoot` / `--devtools-root`. It creates
+into d_t. VS Code is at `personal-tools\bin\vs_code\Code.exe`; its portable
+settings/extensions are inside `bin\vs_code\data`, and it is not added to PATH
+or environment variables. It uses the previously configured d_t root or
+`C:\MTC\d_t`; override it with `-DevToolsRoot` / `--devtools-root`. It creates
 `personal-tools\activate-dt.sh` but does **not** edit d_t's `.bashrc`; source
 the generated script manually or add a line like this to d_t's `.bashrc`:
 
@@ -211,8 +217,8 @@ Representative pins include PowerShell **7.6.10**, Copilot **1.0.109**, Codex
 **0.167.1**, VS Code **1.146.0**, Yazi **26.9.1**, fzf **0.75.0**,
 RustifiedGit **0.1.3**, and WezTerm's upstream stable
 **20240203-110809-5046fc22** release. The locks, not this overview, are
-authoritative; package versions can differ by platform. Windows VS Code is
-intentionally not fetched from its lock; the user supplies the portable ZIP.
+authoritative; package versions can differ by platform. The default VS Code
+extensions are pinned VSIX archives in `packages/artifacts.tsv`.
 
 Windows downloads use native PowerShell/.NET HTTPS with **existing Windows
 system trust**. The launcher does not import/export corporate or public
@@ -259,9 +265,9 @@ bash /path/terminal-setup/installer/install.sh --root /path/target --tools bash,
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
 verified. A missing or corrupt archive fails, rather than falling back to the
 network in offline mode. Include all dependencies for the selected tools.
-Windows Yazi, fzf, and RustifiedGit use pinned release executables and can be
-included in a verified offline bundle. Windows VS Code is a manual download and
-is not included in the bundle. Unix RustifiedGit source builds still
+Windows Yazi, fzf, RustifiedGit, VS Code, and its default extensions use pinned
+release packages and can be included in a verified offline bundle. Unix
+RustifiedGit source builds still
 cannot be captured in a locked download-only bundle because `main` moves. An
 offline Unix RustifiedGit installation requires an existing local clone with
 cached `origin/main` and Cargo dependencies; it never fetches or updates the
@@ -351,7 +357,7 @@ personal-tools\bin\
   7z\             7z, 7zz
   bash\           bash, bash.cmd
   btop\           btop, btop.cmd
-  code\           code, code.cmd
+  vs_code\        Code.exe and portable data; not on PATH
   codex\          codex, codex.cmd
   copilot\        copilot, Copilot-Yazi helpers
   fd\             fd, fd.cmd

@@ -91,7 +91,8 @@ try {
     Assert ($activateIndex -gt $loginProfileIndex) 'Personal tools are activated before d_t startup.'
     Assert (-not $bashContent.Contains('yazi() {')) 'The d_t startup overrides the shared Yazi shell integration.'
     $environmentContent = [IO.File]::ReadAllText((Join-Path $repository 'lib\environment.sh'))
-    Assert ($environmentContent.Contains('command yazi.cmd "$@"')) 'The shared Yazi integration does not use the fast Windows launcher.'
+    Assert ($environmentContent.Contains('command yazi "$@" --cwd-file "$pd_yazi_cwd_file"')) `
+        'The shared Yazi integration does not use the shell-safe Yazi launcher.'
     Assert ($environmentContent.Contains('--cwd-file')) 'The shared Yazi integration does not restore the terminal directory.'
     $weztermContent = [IO.File]::ReadAllText($weztermConfig)
     Assert ($weztermContent.Contains("read_path('config/path/devtools-root.txt')")) 'The WezTerm profile does not read the selected d_t root.'
@@ -113,6 +114,8 @@ try {
         'The nested WezTerm launcher does not resolve the playground root.'
     Assert ($launcherContent.Contains('%PD_ROOT%\bin\copilot') -and $launcherContent.Contains('%PD_ROOT%\bin\git')) `
         'The d_t launcher PATH does not include tool-specific folders.'
+    Assert ($launcherContent -notmatch '(?i)%PD_ROOT%\\bin\\(?:code|vs_code)(?:;|")') `
+        'The d_t launcher PATH includes the VS Code installation.'
     Assert ($launcherContent.Contains('%PD_ROOT%\install\wezterm\test\wezterm-gui.exe')) `
         'The launcher does not use the managed WezTerm GUI executable.'
     Assert ($launcherContent.Contains('start "" "%PD_ROOT%\install\wezterm\test\wezterm-gui.exe"')) `

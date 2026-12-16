@@ -1,5 +1,7 @@
 # Real portable downloads and native command launchers on a Windows CI runner.
-# Does not register PATH, edit profiles, or launch a GUI.
+# Use -VSCodeFixtureOnly to run the offline VS Code fixture without downloads.
+[CmdletBinding()]
+param([switch] $VSCodeFixtureOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -14,14 +16,14 @@ $launcherMsysRoot = $msysRoot
 $headers = @{ 'User-Agent' = 'terminal-setup-test'; 'Accept' = 'application/vnd.github+json' }
 $Interactive = $false
 $OnlyCodex = $false
-$selectedTools = @('copilot', 'pwsh', 'notepadpp', 'vscode')
+$selectedTools = @('copilot', 'pwsh', 'notepadpp')
 $PackageDirectory = ''
 $Offline = $false
 . (Join-Path $PSScriptRoot '..\lib\packages.ps1')
 if ($env:GITHUB_TOKEN) { $headers.Authorization = 'Bearer ' + $env:GITHUB_TOKEN }
 $previousUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $savedEnvironment = @{}
-$names = @('PD_PWSH_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE')
+$names = @('PD_PWSH_EXE', 'PD_COPILOT_EXE', 'PD_NOTEPAD_EXE', 'VSCODE_PORTABLE', 'PD_CODE_EXE')
 foreach ($name in $names) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
     $parseErrors = $null
@@ -43,68 +45,276 @@ try {
         $parts = $line.Split([char]9, 2)
         $script:launcherGroups[$parts[0]] = $parts[1]
     }
-    foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory,
-        (Join-Path $PlaygroundRoot 'tmp'), (Join-Path $PlaygroundRoot 'state'))) {
-        [IO.Directory]::CreateDirectory($directory) | Out-Null
-    }
     . (Join-Path $PSScriptRoot '..\lib\portable.ps1')
-    $manualCode = Join-Path $installRoot 'vscode\manual\Code.exe'
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $manualCode)) | Out-Null
-    Add-Type -OutputAssembly $manualCode -OutputType ConsoleApplication -TypeDefinition @'
-using System;
-public class VSCodeFixture {
-    public static int Main(string[] args) {
-        Console.WriteLine("Code fixture");
-        return 0;
-    }
-}
-'@
-    $manualCodeCommand = Join-Path (Split-Path -Parent $manualCode) 'bin\code.cmd'
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $manualCodeCommand)) | Out-Null
-    [IO.File]::WriteAllText($manualCodeCommand, "@echo off`necho Code fixture`nexit /b 0`n")
-    Install-PortableWindowsTools
-    $btop = Install-ZipTool -Repo 'aristocratos/btop4win' -Pattern '^btop4win-x64\.zip$' -Name 'btop' -Executable 'btop4win.exe'
-    Configure-Btop -Executable $btop
-    $manifest = @(
-        "copilot`t$env:PD_COPILOT_EXE", "code`t$env:PD_CODE_EXE",
-        "notepad++`t$env:PD_NOTEPAD_EXE", "pwsh`t$env:PD_PWSH_EXE", "btop`t$btop"
-    )
-    [IO.File]::WriteAllLines((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'), $manifest)
-    Write-WindowsLaunchers
-    foreach ($launcher in @('copilot\copilot.cmd', 'code\code.cmd', 'btop\btop.cmd')) {
-        Invoke-Checked -Program (Join-Path $binDirectory $launcher) -Arguments @('--version')
-    }
-    Invoke-Checked -Program (Join-Path $binDirectory 'pwsh\pwsh.cmd') -Arguments @('-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()')
-    $notepadLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'notepad++\notepad++.cmd'))
-    if (-not $notepadLauncher.Contains('-multiInst -settingsDir="%PD_ROOT%\config\notepad++"')) {
-        throw 'Notepad++ launcher did not isolate its settings and instance.'
-    }
-    $codeLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'code\code.cmd'))
-    if (-not $codeLauncher.Contains('set "VSCODE_PORTABLE=%PD_ROOT%\config\vscode"')) { throw 'VS Code portable data is not relocatable.' }
-    if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousUserPath) { throw 'Portable installs changed persistent PATH.' }
-
-    $manualRoot = Join-Path ([IO.Path]::GetTempPath()) ('terminal-portable-vscode-' + [Guid]::NewGuid().ToString('N'))
-    $PlaygroundRoot = $manualRoot
-    $installRoot = Join-Path $manualRoot 'install'
-    $configDirectory = Join-Path $manualRoot 'config'
-    $selectedTools = @('vscode')
-    try {
-        $manualCode = Join-Path $installRoot 'vscode\manual\Code.exe'
-        [IO.Directory]::CreateDirectory((Split-Path -Parent $manualCode)) | Out-Null
-        [IO.File]::WriteAllText($manualCode, 'fixture')
-        Install-PortableWindowsTools
-        if ($env:PD_CODE_EXE -cne $manualCode) { throw 'VS Code did not reuse the manually installed executable.' }
-        Remove-Item -LiteralPath $manualCode
-        $missingVscodeFailed = $false
-        try { Install-PortableWindowsTools } catch {
-            $missingVscodeFailed = $_.Exception.Message.Contains('Download the Windows x64 ZIP')
+    if (-not $VSCodeFixtureOnly) {
+        foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory,
+            (Join-Path $PlaygroundRoot 'tmp'), (Join-Path $PlaygroundRoot 'state'))) {
+            [IO.Directory]::CreateDirectory($directory) | Out-Null
         }
-        if (-not $missingVscodeFailed) { throw 'A missing VS Code selection did not fail with manual-install instructions.' }
-    } finally {
-        if (Test-Path -LiteralPath $manualRoot) { Remove-Item -LiteralPath $manualRoot -Recurse -Force }
-        $env:PD_CODE_EXE = $savedEnvironment['PD_CODE_EXE']
+        Install-PortableWindowsTools
+        $btop = Install-ZipTool -Repo 'aristocratos/btop4win' -Pattern '^btop4win-x64\.zip$' -Name 'btop' -Executable 'btop4win.exe'
+        Configure-Btop -Executable $btop
+        $manifest = @(
+            "copilot`t$env:PD_COPILOT_EXE",
+            "notepad++`t$env:PD_NOTEPAD_EXE", "pwsh`t$env:PD_PWSH_EXE", "btop`t$btop"
+        )
+        [IO.File]::WriteAllLines((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'), $manifest)
+        Write-WindowsLaunchers
+        foreach ($launcher in @('copilot\copilot.cmd', 'btop\btop.cmd')) {
+            Invoke-Checked -Program (Join-Path $binDirectory $launcher) -Arguments @('--version')
+        }
+        Invoke-Checked -Program (Join-Path $binDirectory 'pwsh\pwsh.cmd') -Arguments @('-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()')
+        $notepadLauncher = [IO.File]::ReadAllText((Join-Path $binDirectory 'notepad++\notepad++.cmd'))
+        if (-not $notepadLauncher.Contains('-multiInst -settingsDir="%PD_ROOT%\config\notepad++"')) {
+            throw 'Notepad++ launcher did not isolate its settings and instance.'
+        }
+        if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousUserPath) { throw 'Portable installs changed persistent PATH.' }
     }
-    Write-Host 'Native portable tools and their launchers passed.'
+
+    $vsCodeFixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('terminal-portable-vscode-' + [Guid]::NewGuid().ToString('N'))
+    $script:originalGetPDPackage = (Get-Command Get-PDPackage).ScriptBlock
+    $originalGetPDPackage = $script:originalGetPDPackage
+    $script:originalInvokeChecked = (Get-Command Invoke-Checked).ScriptBlock
+    $originalInvokeChecked = $script:originalInvokeChecked
+    $originalGetProcessCommand = Get-Command Get-Process
+    $originalPackageDirectory = $PackageDirectory
+    $originalOffline = $Offline
+    $originalPath = $env:PATH
+    $originalVscodePortable = $env:VSCODE_PORTABLE
+    $originalCodeExe = $env:PD_CODE_EXE
+    $script:vsCodeFixturePackages = @{}
+    $script:vsCodeInstallCalls = [Collections.Generic.List[object]]::new()
+    function Get-PDPackage {
+        param([string] $Id, [string] $Platform = 'windows-x64')
+        if ($script:vsCodeFixturePackages.ContainsKey($Id)) {
+            return $script:vsCodeFixturePackages[$Id]
+        }
+        return & $script:originalGetPDPackage -Id $Id -Platform $Platform
+    }
+    function Invoke-Checked {
+        param([string] $Program, [string[]] $Arguments)
+        if ([IO.Path]::GetFileName($Program) -ine 'code.cmd') {
+            throw 'VS Code installer invoked the GUI executable instead of its CLI helper.'
+        }
+        $script:vsCodeInstallCalls.Add([pscustomobject]@{ Program = $Program; Arguments = $Arguments })
+        $extensionIndex = [Array]::IndexOf($Arguments, '--install-extension')
+        if ($extensionIndex -lt 0) { return }
+        $vsix = $Arguments[$extensionIndex + 1]
+        if ([IO.Path]::GetExtension($vsix) -ine '.vsix' -or
+            -not (Test-Path -LiteralPath $vsix -PathType Leaf)) {
+            throw 'VS Code extension installation did not receive a staged .vsix file.'
+        }
+        $userDataIndex = [Array]::IndexOf($Arguments, '--user-data-dir')
+        $extensionsIndex = [Array]::IndexOf($Arguments, '--extensions-dir')
+        if ($userDataIndex -lt 0 -or $extensionsIndex -lt 0) {
+            throw 'VS Code extension installation omitted portable data directories.'
+        }
+        $manifest = Read-PDVSCodeExtensionManifest -Path $vsix -Vsix
+        $destination = Join-Path $Arguments[$extensionsIndex + 1] `
+            ($manifest.publisher + '.' + $manifest.name + '-' + $manifest.version)
+        [IO.Directory]::CreateDirectory($destination) | Out-Null
+        [IO.File]::WriteAllText(
+            (Join-Path $destination 'package.json'),
+            ($manifest | ConvertTo-Json -Depth 20),
+            [Text.UTF8Encoding]::new($false)
+        )
+    }
+    function Get-Process {
+        [CmdletBinding()]
+        param([string] $Name)
+        if ($Name -cne 'Code') { return }
+        [pscustomobject]@{ Path = $script:vsCodeLegacyProcessPath }
+    }
+    try {
+        $PlaygroundRoot = Join-Path $vsCodeFixtureRoot 'personal-tools'
+        $installRoot = Join-Path $PlaygroundRoot 'install'
+        $binDirectory = Join-Path $PlaygroundRoot 'bin'
+        $configDirectory = Join-Path $PlaygroundRoot 'config'
+        $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
+        $PackageDirectory = Join-Path $vsCodeFixtureRoot 'bundle'
+        $Offline = $true
+        $selectedTools = @('vscode')
+        foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory,
+            $PackageDirectory, (Join-Path $PlaygroundRoot 'tmp'))) {
+            [IO.Directory]::CreateDirectory($directory) | Out-Null
+        }
+
+        $codePayload = Join-Path $vsCodeFixtureRoot 'code-payload'
+        [IO.Directory]::CreateDirectory($codePayload) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $codePayload 'Code.exe'), 'VS Code fixture')
+        $codeCli = Join-Path $codePayload 'bin\code.cmd'
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $codeCli)) | Out-Null
+        [IO.File]::WriteAllText($codeCli, 'VS Code CLI fixture')
+        $codeArchive = Join-Path $vsCodeFixtureRoot 'vscode-fixture.zip'
+        Compress-Archive -Path (Join-Path $codePayload '*') -DestinationPath $codeArchive
+        $codeHash = (Get-FileHash -LiteralPath $codeArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+        $codeUrl = 'https://example.invalid/vscode-fixture.zip'
+        Copy-Item -LiteralPath $codeArchive -Destination (Join-Path $PackageDirectory ($codeHash + '-vscode-fixture.zip'))
+        $script:vsCodeFixturePackages.vscode = [pscustomobject]@{
+            Id = 'vscode'; Version = 'fixture-1'; Sha256 = $codeHash; Url = $codeUrl
+            Archive = 'zip'; Executable = 'Code.exe'; Repository = 'fixture'
+        }
+        $legacyCodeDirectory = Join-Path $installRoot 'vscode\fixture-1'
+        [IO.Directory]::CreateDirectory($legacyCodeDirectory) | Out-Null
+        $legacyCodeExecutable = Join-Path $legacyCodeDirectory 'Code.exe'
+        [IO.File]::WriteAllText($legacyCodeExecutable, 'running legacy VS Code fixture')
+        $legacyExecutableHash = (Get-FileHash -LiteralPath $legacyCodeExecutable -Algorithm SHA256).Hash
+        [IO.File]::WriteAllText(
+            (Join-Path $legacyCodeDirectory '.terminal-package.json'),
+            (@{
+                id = 'vscode'; version = 'fixture-1'; sha256 = $codeHash
+                executable = 'Code.exe'; executableSha256 = $legacyExecutableHash
+            } | ConvertTo-Json)
+        )
+        $script:vsCodeLegacyProcessPath = $legacyCodeExecutable
+
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        foreach ($extension in @(
+            [pscustomobject]@{ Id = 'vscode-taskexplorer'; Publisher = 'spmeesseman'; Name = 'vscode-taskexplorer'; Version = '3.2.1' },
+            [pscustomobject]@{ Id = 'vscode-clangd'; Publisher = 'llvm-vs-code-extensions'; Name = 'vscode-clangd'; Version = '0.6.0' }
+        )) {
+            $extensionSource = Join-Path $vsCodeFixtureRoot ($extension.Id + '-source')
+            $extensionDirectory = Join-Path $extensionSource 'extension'
+            [IO.Directory]::CreateDirectory($extensionDirectory) | Out-Null
+            $extensionManifest = @{
+                publisher = $extension.Publisher; name = $extension.Name; version = $extension.Version
+            }
+            [IO.File]::WriteAllText(
+                (Join-Path $extensionDirectory 'package.json'),
+                ($extensionManifest | ConvertTo-Json),
+                [Text.UTF8Encoding]::new($false)
+            )
+            $extensionZip = Join-Path $vsCodeFixtureRoot ($extension.Id + '.zip')
+            $extensionArchive = [IO.Compression.ZipFile]::Open(
+                $extensionZip, [IO.Compression.ZipArchiveMode]::Create
+            )
+            try {
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $extensionArchive, (Join-Path $extensionDirectory 'package.json'), 'extension/package.json'
+                ) | Out-Null
+            } finally { $extensionArchive.Dispose() }
+            $vsix = Join-Path $vsCodeFixtureRoot ($extension.Id + '.vsix')
+            Copy-Item -LiteralPath $extensionZip -Destination $vsix
+            $sha = (Get-FileHash -LiteralPath $vsix -Algorithm SHA256).Hash.ToLowerInvariant()
+            $url = 'https://example.invalid/vspackage'
+            Copy-Item -LiteralPath $vsix -Destination (Join-Path $PackageDirectory ($sha + '-vspackage'))
+            $script:vsCodeFixturePackages[$extension.Id] = [pscustomobject]@{
+                Id = $extension.Id; Version = $extension.Version; Sha256 = $sha
+                Url = $url; Archive = 'vsix'; Executable = ($extension.Publisher + '.' + $extension.Name)
+                Repository = 'visualstudio-marketplace'
+            }
+        }
+
+        $legacyUserData = Join-Path $configDirectory 'vscode\user-data'
+        $legacyExtensions = Join-Path $configDirectory 'vscode\extensions'
+        $legacySettings = Join-Path $legacyUserData 'User\settings.json'
+        $legacyClangd = Join-Path $legacyUserData 'User\globalStorage\llvm-vs-code-extensions.vscode-clangd\install\23.1.0\clangd_23.1.0\bin\clangd.exe'
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $legacySettings)) | Out-Null
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $legacyClangd)) | Out-Null
+        [IO.File]::WriteAllText($legacyClangd, 'clangd fixture')
+        $legacyClangdJson = $legacyClangd.Replace('\', '\\')
+        [IO.File]::WriteAllText($legacySettings, ('{"custom.setting":"keep","clangd.path":"' + $legacyClangdJson + '"}'))
+        foreach ($extension in @(
+            [pscustomobject]@{ Publisher = 'llvm-vs-code-extensions'; Name = 'vscode-clangd'; Version = '0.6.0' },
+            [pscustomobject]@{ Publisher = 'foxundermoon'; Name = 'shell-format'; Version = '7.2.8' }
+        )) {
+            $extensionId = $extension.Publisher + '.' + $extension.Name
+            $installedDirectory = Join-Path $legacyExtensions ($extensionId + '-' + $extension.Version)
+            [IO.Directory]::CreateDirectory($installedDirectory) | Out-Null
+            [IO.File]::WriteAllText(
+                (Join-Path $installedDirectory 'package.json'),
+                (@{ publisher = $extension.Publisher; name = $extension.Name; version = $extension.Version } | ConvertTo-Json)
+            )
+        }
+
+        Install-PortableWindowsTools
+        $vsCodeDirectory = Join-Path $binDirectory 'vs_code'
+        $vsCodeExecutable = Join-Path $vsCodeDirectory 'Code.exe'
+        if (-not (Test-Path -LiteralPath $legacyCodeExecutable -PathType Leaf)) {
+            throw 'The existing VS Code installation was moved while it had a running process.'
+        }
+        $portableUserData = Join-Path $vsCodeDirectory 'data\user-data'
+        $portableExtensions = Join-Path $vsCodeDirectory 'data\extensions'
+        if (-not (Test-Path -LiteralPath $vsCodeExecutable -PathType Leaf)) {
+            throw 'VS Code was not installed directly under bin\vs_code.'
+        }
+        foreach ($extension in @(
+            'spmeesseman.vscode-taskexplorer-3.2.1',
+            'llvm-vs-code-extensions.vscode-clangd-0.6.0',
+            'foxundermoon.shell-format-7.2.8'
+        )) {
+            if (-not (Test-Path -LiteralPath (Join-Path $portableExtensions $extension) -PathType Container)) {
+                throw "Portable VS Code extension data is missing: $extension"
+            }
+        }
+        $portableSettings = [IO.File]::ReadAllText((Join-Path $portableUserData 'User\settings.json'))
+        $portableClangdPrefix = (Join-Path $portableUserData 'User\globalStorage\llvm-vs-code-extensions.vscode-clangd').Replace('\', '\\')
+        if (-not $portableSettings.Contains('"custom.setting":"keep"') -or
+            -not $portableSettings.Contains($portableClangdPrefix)) {
+            throw 'VS Code user settings were not preserved and rebased into portable data.'
+        }
+        if (([IO.File]::ReadAllText($legacySettings)) -cne ('{"custom.setting":"keep","clangd.path":"' + $legacyClangdJson + '"}')) {
+            throw 'The pre-existing VS Code settings were modified instead of copied.'
+        }
+        if (Test-Path -LiteralPath (Join-Path $binDirectory 'code\code.cmd')) {
+            throw 'VS Code generated a PATH launcher.'
+        }
+        $msysRoot = Join-Path $installRoot 'msys2'
+        $launcherMsysRoot = $msysRoot
+        $stateDirectory = Join-Path $PlaygroundRoot 'state'
+        [IO.Directory]::CreateDirectory($stateDirectory) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $stateDirectory 'windows-commands.tsv'), '')
+        Write-WindowsLaunchers
+        if (Test-Path -LiteralPath (Join-Path $binDirectory 'code\code.cmd')) {
+            throw 'Windows launcher generation exposed VS Code through bin\code.'
+        }
+        if ([Environment]::GetEnvironmentVariable('Path', 'Process') -cne $originalPath -or
+            [Environment]::GetEnvironmentVariable('VSCODE_PORTABLE', 'Process') -cne $originalVscodePortable -or
+            [Environment]::GetEnvironmentVariable('PD_CODE_EXE', 'Process') -cne $originalCodeExe) {
+            throw 'VS Code modified PATH or a process environment setting.'
+        }
+        $managedPaths = @(Get-PDManagedPathEntries)
+        if ($managedPaths -contains $vsCodeDirectory -or $managedPaths -contains (Join-Path $binDirectory 'code')) {
+            throw 'VS Code directories were added to managed PATH entries.'
+        }
+        $windowsCommands = [IO.File]::ReadAllText((Join-Path $stateDirectory 'windows-commands.tsv'))
+        if ($windowsCommands -match '(?m)^code\t') {
+            throw 'VS Code was added to the managed command manifest.'
+        }
+        $extensionCalls = @($script:vsCodeInstallCalls | Where-Object {
+            $_.Arguments -contains '--install-extension'
+        })
+        if ($extensionCalls.Count -ne 1 -or
+            -not $extensionCalls[0].Arguments.Contains('--user-data-dir') -or
+            -not $extensionCalls[0].Arguments.Contains('--extensions-dir')) {
+            throw 'VS Code did not install only the missing default extension into portable data.'
+        }
+    } finally {
+        Set-Item Function:Get-PDPackage -Value $originalGetPDPackage
+        Set-Item Function:Invoke-Checked -Value $originalInvokeChecked
+        if ($originalGetProcessCommand.CommandType -eq 'Function') {
+            Set-Item Function:Get-Process -Value $originalGetProcessCommand.ScriptBlock
+        } else {
+            Remove-Item Function:Get-Process -ErrorAction SilentlyContinue
+        }
+        $PackageDirectory = $originalPackageDirectory
+        $Offline = $originalOffline
+        $env:PATH = $originalPath
+        $env:VSCODE_PORTABLE = $originalVscodePortable
+        $env:PD_CODE_EXE = $originalCodeExe
+        if (Test-Path -LiteralPath $vsCodeFixtureRoot) { Remove-Item -LiteralPath $vsCodeFixtureRoot -Recurse -Force }
+        $PlaygroundRoot = Join-Path $PSScriptRoot '..\.ci-portable'
+        $PlaygroundRoot = [IO.Path]::GetFullPath($PlaygroundRoot)
+        $installRoot = Join-Path $PlaygroundRoot 'install'
+        $binDirectory = Join-Path $PlaygroundRoot 'bin'
+        $configDirectory = Join-Path $PlaygroundRoot 'config'
+        $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
+    }
+    if ($VSCodeFixtureOnly) {
+        Write-Host 'Offline portable VS Code fixture passed.'
+    } else {
+        Write-Host 'Native portable tools and their launchers passed.'
+    }
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process') }
     if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $previousUserPath) {

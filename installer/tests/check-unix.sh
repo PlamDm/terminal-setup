@@ -358,4 +358,69 @@ pd_test_dt_activation() (
   cmp "$pd_dt_home/.bashrc" "$pd_test/dt-bashrc"
 )
 pd_test_dt_activation
+
+pd_test_windows_vscode_path_exclusion() (
+  local pd_root="$pd_test/windows-vscode-path" pd_script="$pd_test/windows-vscode-path.sh"
+  mkdir -p "$pd_root/bin/code" "$pd_root/bin/vs_code" "$pd_root/bin/git"
+  PD_ROOT="$pd_root"
+  PD_OS=windows
+  PD_GHS_COMPDB_ROOT=
+  . "$pd_repository/lib/environment.sh"
+  pd_paths="$(pd_managed_path_entries)"
+  ! printf '%s\n' "$pd_paths" | grep -Fxq "$pd_root/bin/code"
+  ! printf '%s\n' "$pd_paths" | grep -Fxq "$pd_root/bin/vs_code"
+  {
+    pd_emit_shell_paths
+    pd_emit_shell_path_update append
+  } > "$pd_script"
+  export PD_PLAYGROUND_ROOT="$pd_root" MSYSTEM=UCRT64
+  PATH=/usr/bin
+  . "$pd_script"
+  case ":$PATH:" in
+    *":$pd_root/bin/code:"*|*":$pd_root/bin/vs_code:"*)
+      die "VS Code was added to the simulated Windows managed PATH." ;;
+  esac
+)
+pd_test_windows_vscode_path_exclusion
+
+pd_test_windows_yazi_launcher() (
+  local pd_root="$pd_test/windows-yazi-launcher"
+  local PD_ROOT="$pd_root" PD_INSTALL="$pd_root/install" PD_BIN="$pd_root/bin"
+  local PD_OS=windows PD_MSYS2_ROOT="$pd_root/install/msys2" PD_PROFILE=
+  local PD_DIR="$pd_repository" PD_TEMP="$pd_root/tmp"
+  mkdir -p "$PD_ROOT/bin/yazi" "$PD_ROOT/tmp" "$PD_ROOT/state/selected-directory"
+  . "$pd_repository/lib/environment.sh"
+  pd_write_environment
+  cat > "$PD_ROOT/bin/yazi/yazi" <<'EOF'
+#!/bin/sh
+printf 'shell\n' >> "$PD_PLAYGROUND_ROOT/state/yazi-launcher.log"
+pd_cwd_file=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --cwd-file ] && [ "$#" -ge 2 ]; then
+    pd_cwd_file="$2"
+    shift 2
+  else
+    shift
+  fi
+done
+[ -n "$pd_cwd_file" ] || exit 91
+printf '%s\n' "$PD_PLAYGROUND_ROOT/state/selected-directory" > "$pd_cwd_file"
+EOF
+  cat > "$PD_ROOT/bin/yazi/yazi.cmd" <<'EOF'
+#!/bin/sh
+printf 'cmd\n' >> "$PD_PLAYGROUND_ROOT/state/yazi-launcher.log"
+exit 92
+EOF
+  chmod 755 "$PD_ROOT/bin/yazi/yazi" "$PD_ROOT/bin/yazi/yazi.cmd"
+  export MSYSTEM=MSYS2 PATH=/usr/bin
+  unset PD_GHS_COMPDB_ROOT
+  cygpath() { case "$1" in -u|-m) printf '%s\n' "$2" ;; *) return 64 ;; esac; }
+  uname() { if [ "${1:-}" = -s ]; then printf 'MSYS_NT-10.0\n'; else command uname "$@"; fi; }
+  cd "$PD_ROOT"
+  . "$PD_ROOT/config/shell/env-extra.sh"
+  yazi
+  [ "$(cat "$PD_ROOT/state/yazi-launcher.log")" = shell ]
+  [ "$PWD" = "$PD_ROOT/state/selected-directory" ]
+)
+pd_test_windows_yazi_launcher
 printf 'Unix cache, lock resolution, offline linking and prefix relocation checks passed.\n'

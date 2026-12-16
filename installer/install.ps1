@@ -4,9 +4,11 @@
 Install portable terminal tools under personal-tools.
 
 .DESCRIPTION
-The Windows default selects prebuilt Yazi, fzf, RustifiedGit and btop. VS Code
-is downloaded manually. Use -Profile dt-shell to reuse d_t MSYS2 read-only and
-generate a sourceable activation script without editing d_t startup files.
+The Windows default installs prebuilt Yazi, fzf, RustifiedGit, btop and VS Code.
+VS Code and its user data/extensions live under personal-tools\bin\vs_code and
+are not added to PATH or environment variables. Use -Profile dt-shell to reuse
+d_t MSYS2 read-only and generate a sourceable activation script without editing
+d_t startup files.
 
 .PARAMETER Help
 Print the installer options.
@@ -54,8 +56,9 @@ if ($Help) {
     @'
 Usage: install.ps1 [options]
 
-Windows default: install prebuilt Yazi, fzf, btop and RustifiedGit; VS Code
-is a manual download. Output defaults to the repository's personal-tools folder.
+Windows default: install prebuilt Yazi, fzf, btop, RustifiedGit and VS Code.
+VS Code stays in bin\vs_code with portable data and extensions, outside PATH.
+Output defaults to the repository's personal-tools folder.
 
   -Tools LIST             Select comma-separated tool IDs.
   -Profile dt-shell       Reuse d_t MSYS2 read-only; generate activate-dt.sh.
@@ -130,7 +133,7 @@ if ($Profile -ieq 'dt-shell') {
         throw '-Profile dt-shell selects a specific read-only MSYS2 root; do not combine it with -Msys2SearchPath or -UseExistingMsys2.'
     }
     if (-not $PSBoundParameters.ContainsKey('Tools')) {
-        $selectedTools = @('yazi', 'fzf', 'btop', 'rustifiedgit')
+        $selectedTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode')
     }
     if (-not $DevToolsRoot) {
         $devToolsRootSetting = Join-Path $configDirectory 'path\devtools-root.txt'
@@ -277,24 +280,6 @@ function Find-InstalledTool {
         if ($active.Count -eq 1) { return $active[0].FullName }
     }
     throw "Multiple installed versions of $Name were found, but no unique active version is recorded in $manifest. No version was changed."
-}
-function Resolve-PDManualVSCodeSelection {
-    param([string[]] $SelectedTools, [switch] $Offline)
-    $resolved = @($SelectedTools)
-    $manualDirectory = Join-Path $installRoot 'vscode\manual'
-    if ($resolved -notcontains 'vscode' -or
-        (Find-InstalledTool -Name 'vscode' -Executable 'Code.exe')) {
-        return [pscustomobject]@{ SelectedTools = $resolved; Pending = $false; Directory = $manualDirectory }
-    }
-    if (-not $Offline) {
-        Start-Process -FilePath 'https://code.visualstudio.com/Download'
-    }
-    Write-Host "[playground] VS Code is not downloaded automatically. Extract the Windows x64 ZIP so Code.exe is under $manualDirectory, then rerun."
-    return [pscustomobject]@{
-        SelectedTools = @($resolved | Where-Object { $_ -ne 'vscode' })
-        Pending = $true
-        Directory = $manualDirectory
-    }
 }
 function Install-ZipTool {
     param([string] $Repo, [string] $Pattern, [string] $Name, [string] $Executable)
@@ -596,9 +581,9 @@ function Write-WindowsLaunchers {
         [IO.Directory]::CreateDirectory((Join-Path $binDirectory (Get-PDCommandGroup $parts[0]))) | Out-Null
     }
     $managedPathEntries = @(Get-PDManagedPathEntries)
-    $launcherGroupPaths = @($launcherGroups.Values | Sort-Object -Unique | ForEach-Object {
-        Join-Path $binDirectory $_
-    })
+    $launcherGroupPaths = @($launcherGroups.Values | Where-Object {
+        $_ -notin @('code', 'vs_code')
+    } | Sort-Object -Unique | ForEach-Object { Join-Path $binDirectory $_ })
     $msystem = if (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'ucrt64\bin')) {
         'UCRT64'
     } elseif (Test-Path -LiteralPath (Join-Path $launcherMsysRoot 'mingw64\bin')) {
@@ -734,12 +719,6 @@ function Write-WindowsLaunchers {
                 }
                 if (-not $powerShellExecutable) { throw 'The Copilot launcher requires the managed PowerShell 7 executable.' }
                 $lines += 'set "PATH=' + (Split-Path -Parent $powerShellExecutable) + ';%PATH%"'
-            }
-            'code' {
-                $lines += 'set "VSCODE_PORTABLE=' + $configDirectory + '\vscode"'
-                # The bundled launcher knows VS Code's versioned internal layout.
-                $target = Join-Path (Split-Path -Parent $target) 'bin\code.cmd'
-                $extra = '--user-data-dir "' + $configDirectory + '\vscode\user-data" --extensions-dir "' + $configDirectory + '\vscode\extensions" '
             }
             'notepad++' { $extra = '-multiInst -settingsDir="' + $configDirectory + '\notepad++" ' }
             'yazi' {
@@ -927,7 +906,7 @@ function Get-PDManagedPathEntries {
                 $frontier |
                     ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Force } |
                     Where-Object {
-                        $_.Name -ne '__pycache__' -and
+                        $_.Name -notin @('__pycache__', 'code', 'vs_code') -and
                             -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
                     } |
                     Sort-Object -Property FullName
@@ -1021,7 +1000,8 @@ if ($DryRun) {
         Write-Host '[playground] Install the pinned RustifiedGit release executable.'
     }
     if (Test-PDSelected vscode) {
-        Write-Host "[playground] VS Code is a manual download: extract the Windows x64 ZIP under $(Join-Path $installRoot 'vscode\manual') and rerun."
+        Write-Host "[playground] Install VS Code with portable user data/extensions under $(Join-Path $binDirectory 'vs_code'); it is not added to PATH or environment variables."
+        Write-Host '[playground] Default extensions: Task Explorer and clangd.'
     }
     if ($DownloadOnly) {
         Write-Host "[playground] Verify an offline bundle in $cacheDirectory without installing tools or profiles."
@@ -1039,12 +1019,10 @@ if ($DownloadOnly) {
     foreach ($directory in @($cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
     $ids = @()
     if ($Profile -ine 'dt-shell') { $ids += 'msys2' }
-    foreach ($id in @('wezterm', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex', 'yazi', 'fzf', 'rustifiedgit')) {
+    foreach ($id in @('wezterm', 'btop', 'copilot', 'pwsh', 'notepadpp', 'codex', 'yazi', 'fzf', 'rustifiedgit', 'vscode')) {
         if (Test-PDSelected $id) { $ids += $id }
     }
-    if (Test-PDSelected vscode) {
-        Write-Host "[playground] VS Code is not included in the offline bundle; extract its Windows x64 ZIP under $(Join-Path $installRoot 'vscode\manual') yourself."
-    }
+    if (Test-PDSelected vscode) { $ids += 'vscode-taskexplorer', 'vscode-clangd' }
     if (Test-PDSelected wezterm) { $ids += 'font' }
     $downloads = @()
     foreach ($id in $ids) { $package = Get-PDPackage $id; $downloads += [pscustomobject]@{Url = $package.Url; Sha256 = $package.Sha256} }
@@ -1145,14 +1123,6 @@ if ($Interactive -and -not $OnlyCodex) {
 } elseif ($Interactive) {
     $selectedTools = @('codex')
 }
-$manualVscode = Resolve-PDManualVSCodeSelection -SelectedTools $selectedTools -Offline:$Offline
-$selectedTools = @($manualVscode.SelectedTools)
-$manualVscodeDirectory = $manualVscode.Directory
-$manualVscodePending = [bool]$manualVscode.Pending
-if ($manualVscodePending -and $selectedTools.Count -eq 0) {
-    Write-Host '[playground] No other tools were selected; install VS Code manually and rerun to register its launcher.'
-    exit 0
-}
 foreach ($directory in @($installRoot, $binDirectory, $configDirectory, $cacheDirectory, (Join-Path $PlaygroundRoot 'tmp'))) {
     [IO.Directory]::CreateDirectory($directory) | Out-Null
 }
@@ -1162,7 +1132,7 @@ $msysConfigRoot = if ($launcherMsysRoot.StartsWith($PlaygroundRoot.TrimEnd('\') 
     $launcherMsysRoot.Substring($PlaygroundRoot.TrimEnd('\').Length + 1).Replace('\', '/')
 } else { $launcherMsysRoot }
 [IO.File]::WriteAllText((Join-Path $configDirectory 'path\msys2-root.txt'), $msysConfigRoot + [Environment]::NewLine)
-$environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_YAZI_HELPERS', 'PD_RUSTIFIEDGIT_DEV', 'PD_PROFILE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_FZF_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_RUSTIFIEDGIT_EXE', 'PD_COPILOT_EXE', 'PD_CODE_EXE', 'PD_NOTEPAD_EXE', 'PD_PWSH_EXE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'PD_USER_HOME', 'BASH_ENV', 'PATH')
+$environmentNames = @('MSYSTEM', 'CHERE_INVOKING', 'MSYS2_PATH_TYPE', 'PD_MSYS2_READY', 'PD_MSYS2_PACKAGES_READY', 'PD_MSYS2_PRESERVE_INSTALLED', 'PD_MSYS2_READ_ONLY', 'PD_SELECTION_MODE', 'PD_SELECTED_TOOLS', 'PD_YAZI_HELPERS', 'PD_RUSTIFIEDGIT_DEV', 'PD_PROFILE', 'PD_DEVTOOLS_ROOT', 'PD_DEVTOOLS_HOME', 'PD_WEZTERM_EXE', 'PD_BTOP_EXE', 'PD_FZF_EXE', 'PD_YAZI_EXE', 'PD_YA_EXE', 'PD_RUSTIFIEDGIT_EXE', 'PD_COPILOT_EXE', 'PD_NOTEPAD_EXE', 'PD_PWSH_EXE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'PD_USER_HOME', 'BASH_ENV', 'PATH')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
@@ -1245,14 +1215,7 @@ if (Test-PDSelected 'wezterm') {
     }
     & $consoleSetup -PlaygroundRoot $PlaygroundRoot
 }
-if ($manualVscodePending) {
-    Write-Host "[playground] Other selected tools are installed. VS Code remains required; extract its Windows x64 ZIP under $manualVscodeDirectory and rerun."
-    if ($NoActivate) {
-        Write-Host ('[playground] Load extra tools in PowerShell with: . "' + $configDirectory + '\shell\env-extra.ps1"')
-    } else {
-        Write-Host "[playground] Restart existing terminals/apps to inherit $binDirectory and managed script directories."
-    }
-} elseif ($Profile -ieq 'dt-shell') {
+if ($Profile -ieq 'dt-shell') {
     $activationPath = $PlaygroundRoot.Replace('\', '/') + '/activate-dt.sh'
     Write-Host ('[playground] Source this from d_t Bash (or add it to d_t .bashrc): . "' + $activationPath + '"')
 } elseif ($NoActivate) {

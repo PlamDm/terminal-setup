@@ -58,9 +58,10 @@ function Get-PDToolStatus {
         bash = 'bash.cmd'; git = 'git.cmd'; tmux = 'tmux.cmd'; fzf = 'fzf.cmd'
         yazi = 'yazi.cmd'; rustifiedgit = 'rustifiedgit.cmd'; wezterm = 'wezterm\wezterm.cmd'
         btop = 'btop.cmd'; codex = 'codex.cmd'; copilot = 'copilot.cmd'
-        vscode = 'code.cmd'; notepadpp = 'notepad++.cmd'; pwsh = 'pwsh.cmd'
+        notepadpp = 'notepad++.cmd'; pwsh = 'pwsh.cmd'
     }
-    if (Test-Path -LiteralPath (Join-Path $binDirectory $launcherNames[$Id]) -PathType Leaf) {
+    if ($launcherNames.ContainsKey($Id) -and
+        (Test-Path -LiteralPath (Join-Path $binDirectory $launcherNames[$Id]) -PathType Leaf)) {
         $managed = $true
     }
     $installDirectory = switch ($Id) {
@@ -74,7 +75,7 @@ function Get-PDToolStatus {
         btop { Join-Path $installRoot 'btop' }
         codex { Join-Path $installRoot 'codex\bin' }
         copilot { Join-Path $installRoot 'copilot' }
-        vscode { Join-Path $installRoot 'vscode' }
+        vscode { Join-Path $binDirectory 'vs_code' }
         notepadpp { Join-Path $installRoot 'notepad++' }
         pwsh { Join-Path $installRoot 'powershell' }
         default { $null }

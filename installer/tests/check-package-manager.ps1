@@ -28,12 +28,23 @@ function Assert-Failure([scriptblock] $Action, [string] $Message) {
 $yaziPackage = Get-PDPackage 'yazi'
 $fzfPackage = Get-PDPackage 'fzf'
 $rustifiedGitPackage = Get-PDPackage 'rustifiedgit'
+$vscodePackage = Get-PDPackage 'vscode'
+$taskExplorerPackage = Get-PDPackage 'vscode-taskexplorer'
+$clangdPackage = Get-PDPackage 'vscode-clangd'
 Assert ($yaziPackage.Version -ceq 'v26.9.1' -and $yaziPackage.Archive -ceq 'zip' -and
     $yaziPackage.Executable -ceq 'yazi.exe') 'The pinned prebuilt Yazi package is incorrect.'
 Assert ($fzfPackage.Version -ceq 'v0.75.0' -and $fzfPackage.Archive -ceq 'zip' -and
     $fzfPackage.Executable -ceq 'fzf.exe') 'The pinned prebuilt fzf package is incorrect.'
 Assert ($rustifiedGitPackage.Version -ceq 'v0.1.3' -and $rustifiedGitPackage.Archive -ceq 'raw' -and
     $rustifiedGitPackage.Executable -ceq 'rustifiedgit.exe') 'The pinned prebuilt RustifiedGit package is incorrect.'
+Assert ($vscodePackage.Version -ceq '1.146.0' -and $vscodePackage.Executable -ceq 'Code.exe') `
+    'The pinned VS Code application package is incorrect.'
+Assert ($taskExplorerPackage.Version -ceq '3.2.1' -and $taskExplorerPackage.Archive -ceq 'vsix' -and
+    $taskExplorerPackage.Executable -ceq 'spmeesseman.vscode-taskexplorer') `
+    'The pinned Task Explorer extension package is incorrect.'
+Assert ($clangdPackage.Version -ceq '0.6.0' -and $clangdPackage.Archive -ceq 'vsix' -and
+    $clangdPackage.Executable -ceq 'llvm-vs-code-extensions.vscode-clangd') `
+    'The pinned clangd extension package is incorrect.'
 function Invoke-WebRequest { throw 'Offline tests must not make network requests.' }
 try {
     foreach ($directory in @($cacheDirectory, $PackageDirectory, $binDirectory, (Join-Path $PlaygroundRoot 'tmp'), (Join-Path $PlaygroundRoot 'state'))) {
@@ -80,6 +91,15 @@ public class PackageFixture {
     $target = Install-PDArchive fixture fixture fixture.exe
     Assert ((Test-Path -LiteralPath $target)) 'Verified archive did not install.'
     Assert ((Install-PDArchive fixture fixture fixture.exe) -ceq $target) 'Repeat install changed the active executable.'
+    $directDestination = Join-Path $PlaygroundRoot 'bin\vs_code'
+    $directTarget = Install-PDArchive fixture fixture fixture.exe -DestinationDirectory $directDestination
+    Assert ($directTarget -ceq (Join-Path $directDestination 'fixture.exe')) `
+        'The verified portable package did not install into its explicit managed directory.'
+    Assert ((Install-PDArchive fixture fixture fixture.exe -DestinationDirectory $directDestination) -ceq $directTarget) `
+        'Repeat direct-directory install changed the executable.'
+    Assert-Failure {
+        Install-PDArchive fixture fixture fixture.exe -DestinationDirectory (Join-Path $base 'outside-root')
+    } 'A direct package destination outside the managed root was accepted.'
     $rawSource = Join-Path $base 'fixture-raw.exe'
     [IO.File]::WriteAllText($rawSource, 'direct executable')
     $rawSha = (Get-FileHash -LiteralPath $rawSource).Hash.ToLowerInvariant()
@@ -152,6 +172,12 @@ public class PackageFixture {
     Assert (@($devMsysPackages | Where-Object { $_.Feature -eq 'rustifiedgit' }).Count -gt 0) `
         'RustifiedGit development lost its locked MSYS2 build prerequisites.'
     if ([IO.Path]::PathSeparator -eq ';') {
+        foreach ($group in @('code', 'vs_code')) {
+            [IO.Directory]::CreateDirectory((Join-Path $binDirectory $group)) | Out-Null
+        }
+        $managedPaths = @(Get-PDManagedPathEntries)
+        Assert (-not ($managedPaths -match '\\bin\\(code|vs_code)$')) `
+            'VS Code folders were included in the managed PATH.'
         $env:PD_GHS_COMPDB_ROOT = $null
         $managedPaths = @(Get-PDManagedPathEntries)
         Assert (-not ($managedPaths -match 'ghs-compdb')) 'The installer added an unconfigured external tool path.'

@@ -146,9 +146,17 @@ function Expand-PDLockedArchive {
 }
 
 function Install-PDArchive {
-    param([string] $Id, [string] $Name, [string] $Executable)
+    param([string] $Id, [string] $Name, [string] $Executable, [string] $DestinationDirectory)
     $package = Get-PDPackage $Id
-    $destination = Join-Path (Join-Path $installRoot $Name) $package.Version
+    if ($DestinationDirectory) {
+        $destination = [IO.Path]::GetFullPath($DestinationDirectory)
+        $managedRootPrefix = [IO.Path]::GetFullPath($PlaygroundRoot).TrimEnd('\', '/') + '\'
+        if (-not $destination.StartsWith($managedRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Package destination escapes the managed root: $destination"
+        }
+    } else {
+        $destination = Join-Path (Join-Path $installRoot $Name) $package.Version
+    }
     $record = Join-Path $destination '.terminal-package.json'
     if (Test-Path -LiteralPath $record -PathType Leaf) {
         $installed = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
