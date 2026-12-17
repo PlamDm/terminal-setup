@@ -3,7 +3,8 @@
 param(
     [string] $PlaygroundRoot,
     [string] $DevToolsRoot,
-    [string] $StartMenuDirectory
+    [string] $StartMenuDirectory,
+    [switch] $NoPrivateMsys2
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -70,6 +71,21 @@ foreach ($requiredPath in @($bashPath, $bashrcPath, $consolePath, $commonPath)) 
         throw "Selected folder does not contain the expected d_t console files: $requiredPath"
     }
 }
+$activationScript = if ($NoPrivateMsys2) { 'activate-native.sh' } else { 'activate.sh' }
+$activationPath = Join-Path $PlaygroundRoot $activationScript
+if (-not (Test-Path -LiteralPath $activationPath -PathType Leaf)) {
+    throw "The selected WezTerm mode requires a Bash activation script: $activationPath"
+}
+$weztermBaseConfigPath = Join-Path $PlaygroundRoot 'config\wezterm\wezterm.lua'
+if (-not (Test-Path -LiteralPath $weztermBaseConfigPath -PathType Leaf)) {
+    throw "The WezTerm user config is missing: $weztermBaseConfigPath"
+}
+if ($NoPrivateMsys2) {
+    $weztermNativeConfigPath = Join-Path $PlaygroundRoot 'config\wezterm\wezterm-native.lua'
+    if (-not (Test-Path -LiteralPath $weztermNativeConfigPath -PathType Leaf)) {
+        throw "The native-only WezTerm config is missing: $weztermNativeConfigPath"
+    }
+}
 
 $manifestPath = Join-Path $PlaygroundRoot 'state\windows-commands.tsv'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
@@ -127,14 +143,15 @@ else
 fi
 
 _pd_playground_root=${PD_TERMINAL_SETUP_ROOT:-}
-if [ -z "$_pd_playground_root" ] || [ ! -r "$_pd_playground_root/activate.sh" ]; then
-  printf '%s\n' 'terminal-setup: activate.sh is missing from the playground.' >&2
+if [ -z "$_pd_playground_root" ] || [ ! -r "$_pd_playground_root/@@PD_ACTIVATION_SCRIPT@@" ]; then
+  printf '%s\n' 'terminal-setup: the selected Bash activation script is missing from the playground.' >&2
   return 1
 fi
 export PD_PLAYGROUND_ROOT="$_pd_playground_root"
-. "$_pd_playground_root/activate.sh" || return 1
+. "$_pd_playground_root/@@PD_ACTIVATION_SCRIPT@@" || return 1
 unset _pd_login_profile _pd_profile_name _pd_playground_root
 '@
+$bashConfig = $bashConfig.Replace('@@PD_ACTIVATION_SCRIPT@@', $activationScript)
 
 $weztermConfigPath = Join-Path $PlaygroundRoot 'config\wezterm\devtools-console.lua'
 $weztermConfig = @'
@@ -152,7 +169,9 @@ local function read_path(relative)
   return value:gsub('\\', '/')
 end
 
-local config = dofile(root .. '/config/wezterm/wezterm.lua')
+local config_name = os.getenv('PD_NO_PRIVATE_MSYS2') == '1'
+  and 'wezterm-native.lua' or 'wezterm.lua'
+local config = dofile(root .. '/config/wezterm/' .. config_name)
 local devtools_root = read_path('config/path/devtools-root.txt')
 local devtools_home = read_path('config/path/devtools-home.txt')
 local msys2_root = devtools_root .. '/bin/MSYS2Portable/App/msys64'
@@ -180,11 +199,15 @@ config.set_environment_variables.devtoolscache = devtools_root .. '/.cache/'
 config.set_environment_variables.cmd_launcherdir = devtools_root .. '/bin/cmd_launcher'
 config.set_environment_variables.DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN =
   os.getenv('DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN') or ''
+local private_msys2_path = ''
+if os.getenv('PD_NO_PRIVATE_MSYS2') ~= '1' then
+  private_msys2_path =
+    root .. '/install/msys2/ucrt64/bin;' .. root .. '/install/msys2/usr/bin;'
+end
 config.set_environment_variables.PATH =
   devtools_root .. '/bin/package_manager/7zip;' ..
   msys2_root .. '/usr/bin;' .. msys2_root .. '/mingw64/bin;' ..
-  root .. '/bin;' .. root .. '/install/msys2/ucrt64/bin;' ..
-  root .. '/install/msys2/usr/bin;' .. (os.getenv('PATH') or '')
+  root .. '/bin;' .. private_msys2_path .. (os.getenv('PATH') or '')
 
 return config
 '@
@@ -264,6 +287,10 @@ $configPathDirectory = Join-Path $PlaygroundRoot 'config\path'
 Write-PDManagedConfig -Path $bashConfigPath -Content $bashConfig -Marker '# Managed by terminal-setup.'
 Write-PDManagedConfig -Path $weztermConfigPath -Content $weztermConfig -Marker "local wezterm = require 'wezterm'"
 
+$privateMsysPath = ''
+if (-not $NoPrivateMsys2) {
+    $privateMsysPath = ';%PD_ROOT%\install\msys2\ucrt64\bin;%PD_ROOT%\install\msys2\usr\bin'
+}
 $launcherLines = @(
     '@echo off',
     'rem Managed by terminal-setup.',
@@ -289,8 +316,15 @@ $launcherLines = @(
     'set "TMP=%PD_ROOT%\tmp"',
     ('set "PATH=%PD_DEVTOOLS_ROOT%\bin\package_manager\7zip;%PD_ROOT%\bin;' +
         (($binGroups | ForEach-Object { '%PD_ROOT%\bin\' + $_ }) -join ';') +
-        ';%PD_ROOT%\install\msys2\ucrt64\bin;%PD_ROOT%\install\msys2\usr\bin;%PATH%"'),
-    'set "DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN=%~1"',
+        $privateMsysPath + ';%PATH%"'),
+    'set "DEVTOOLS_CONSOLE_DIRECTORY_TO_OPEN=%~1"'
+)
+if ($NoPrivateMsys2) {
+    $launcherLines += 'set "PD_NO_PRIVATE_MSYS2=1"'
+} else {
+    $launcherLines += 'set "PD_NO_PRIVATE_MSYS2="'
+}
+$launcherLines += @(
     ('start "" "%PD_ROOT%\' + $weztermRelativePath + '" --config-file "%PD_ROOT%\config\wezterm\devtools-console.lua"'),
     'exit /b %errorlevel%'
 )

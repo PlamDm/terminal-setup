@@ -2,11 +2,11 @@
 
 A folder-owned launcher and verified package installer for **Bash, Git, tmux,
 Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
-**Notepad++ and PowerShell 7 on Windows**. The Windows default favors portable
-binaries and skips Yazi's large optional MSYS2 helper packages; WezTerm is
-opt-in. VS Code is installed directly under `output\bin\vs_code` in
-portable mode; its user data and extensions stay beside it, and it is not
-registered on PATH or in environment variables. Its default user extensions
+**Notepad++ and PowerShell 7 on Windows**. Windows packages favor portable
+binaries and skip Yazi's large optional MSYS2 helper packages; WezTerm is
+opt-in in the interactive menu. VS Code is installed directly under
+`output\bin\vs_code` in portable mode; its user data and extensions stay beside
+it, and it is not registered on PATH or in environment variables. Its default user extensions
 are Task Explorer and clangd. WezTerm includes a private JetBrainsMono Nerd Font.
 
 The default output is **the repository's `output` folder**, beside the
@@ -27,8 +27,7 @@ Generated files go to the sibling `output` folder by default.
 
 ```powershell
 # Native x64 Windows PowerShell 5.1 or newer:
-& C:\path\personal-tools\installer\install.ps1
-. "C:\path\personal-tools\output\activate.ps1"
+& C:\path\personal-tools\installer\install.ps1 -Interactive
 ```
 
 ```bash
@@ -37,10 +36,9 @@ bash /path/personal-tools/installer/install.sh --tools bash,tmux,yazi,fzf,copilo
 source /path/personal-tools/output/activate.sh
 ```
 
-On Windows, omitting `-Tools` selects Yazi, fzf, RustifiedGit, btop and VS Code;
-these are installed from standalone EXE/ZIP packages without private MSYS2.
-WezTerm and other supported tools remain available through `-Tools` or
-`-Interactive`. VS Code is installed under
+On Windows, `-Interactive` is the only supported installation mode. Choose
+tools in the menu; native-only selections skip the playground's private MSYS2.
+VS Code is installed under
 `output\bin\vs_code`; launch `Code.exe` directly from that folder. Its
 portable `data` directory contains user settings and extensions, with default
 extensions `spmeesseman.vscode-taskexplorer` and
@@ -60,8 +58,8 @@ explicitly registers their CMD launchers on Windows user PATH:
 ```
 
 Selecting Bash, Git, tmux, optional Yazi helpers, or RustifiedGit development
-uses MSYS2. In interactive mode, Skip omits only Bash, Git and tmux; selected
-Yazi, RustifiedGit and WezTerm remain installed as native tools.
+uses MSYS2. Skip omits only Bash, Git and tmux; selected Yazi, RustifiedGit
+and WezTerm remain installed as native tools.
 The Unix installers still select the full supported set when `--tools` is
 omitted.
 Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
@@ -71,35 +69,28 @@ dependency. Windows private MSYS2 is provisioned only when Bash, managed Git,
 tmux, `-WithYaziHelpers` or `-RustifiedGitDev` is selected. The prebuilt Windows
 Yazi and RustifiedGit releases and the WezTerm ZIP do not require it.
 
-Use `-WithYaziHelpers` when you want Yazi's optional MSYS2 preview/search
-dependencies. This installs the larger helper closure, but still does not
-install the Yazi or RustifiedGit compiler toolchains.
+Use `-Interactive -WithYaziHelpers` when you want Yazi's optional MSYS2
+preview/search dependencies on Windows. This installs the larger helper
+closure, but still does not install the Yazi or RustifiedGit compiler
+toolchains.
 
-Use `-PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to choose another
-output root. `-DryRun` / `--dry-run` previews without creating the root.
-`-OnlyCodex` / `--only-codex` selects only Codex.
-Run `.\installer\install.ps1 -Help` for the Windows option summary (`-?` shows
-PowerShell's parameter syntax).
+Use `-Interactive -PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to
+choose another output root. `-DryRun` / `--dry-run` previews without creating
+the root. On Windows, select Codex from the tool menu; Unix still supports
+`--only-codex`. Run `.\installer\install.ps1 -Help` for the Windows option
+summary (`-?` shows PowerShell's parameter syntax).
 
-For the normal Windows d_t Bash environment, use the `dt-shell` profile:
-
-```powershell
-.\installer\install.ps1 -Profile dt-shell
-```
+On Unix, the `dt-shell` profile reuses the configured d_t MSYS2 read-only:
 
 ```bash
 bash installer/install.sh --profile dt-shell
 ```
 
 The profile defaults to `yazi,fzf,btop,rustifiedgit,vscode` (override with
-`-Tools` / `--tools`), reuses the configured d_t MSYS2 read-only, and installs
-the selected executables under `output` without installing packages
-into d_t. VS Code is at `output\bin\vs_code\Code.exe`; its portable
-settings/extensions are inside `bin\vs_code\data`, and it is not added to PATH
-or environment variables. It uses the previously configured d_t root or
-`C:\MTC\d_t`; override it with `-DevToolsRoot` / `--devtools-root`. It creates
-`output\activate-dt.sh` but does **not** edit d_t's `.bashrc`; source
-the generated script manually or add a line like this to d_t's `.bashrc`:
+`--tools`) and installs the selected executables under `output` without
+installing packages into d_t. It creates `output/activate-dt.sh` but does
+**not** edit d_t's `.bashrc`; source the generated script manually or add a
+line like this to d_t's `.bashrc`:
 
 ```bash
 . /path/to/personal-tools/output/activate-dt.sh
@@ -108,8 +99,8 @@ the generated script manually or add a line like this to d_t's `.bashrc`:
 The activation script appends selected personal-tools launchers, preserving
 commands already provided by d_t. Optional Yazi helpers are reused from d_t
 when available and skipped when missing. Existing unselected tools are left in
-place. `-WithYaziHelpers` cannot be used with this profile because d_t MSYS2 is
-read-only.
+place. `--with-yazi-helpers` cannot be used with this profile because d_t MSYS2
+is read-only.
 
 ### RustifiedGit release and development checkout
 
@@ -127,7 +118,7 @@ To also prepare activation scripts and a managed Rust/Cargo development
 environment, run:
 
 ```powershell
-.\installer\install.ps1 -RustifiedGitDev
+.\installer\install.ps1 -Interactive -RustifiedGitDev
 ```
 
 ```bash
@@ -152,9 +143,8 @@ playground can be moved after installation. Online Unix reruns refresh
 Offline Unix runtime builds require an existing clone with cached `origin/main`,
 the toolchain, and required Cargo dependencies. The dev-only setup requires
 the clone, cached ref, and toolchain; Windows runtime installation remains
-prebuilt even when the development checkout is selected. Development mode
-cannot be combined with
-`-DownloadOnly` / `--download-only` or `-OnlyCodex` / `--only-codex`.
+prebuilt even when the development checkout is selected. On Unix, development
+mode cannot be combined with `--download-only` or `--only-codex`.
 
 For the directory browser and tool menu:
 
@@ -175,18 +165,22 @@ command on PATH is not a clean-bootstrap dependency.
 Bash is optional in the tool menu; leave it unchecked when you do not need an
 MSYS2 Bash shell.
 
-On Windows, an MSYS2-backed WezTerm selection also offers a final setup step
-for a separate d_t console launcher. It prompts for the d_t root and creates
+On Windows, selecting WezTerm in the interactive installer offers a final
+setup step for a separate d_t console launcher in both private and native-only
+installations. It prompts for the separate d_t root and creates
 `output\bin\wezterm\wezterm-dt.cmd` and a current-user Start Menu shortcut
 named `WezTerm d_t`, using the managed WezTerm icon. The launcher opens d_t's
 MSYS2 Bash environment in WezTerm, loads d_t's Bash startup files, then
-activates this playground's tools. Native-only WezTerm installs do not create
-that Bash launcher and use the native WezTerm config. The existing
-`output\bin\wezterm\wezterm.cmd` remains the self-contained playground
-console. To configure or regenerate the d_t launcher independently, run
+activates this playground's tools. The d_t installation's MSYS2 Bash is
+required in either mode; native-only only skips the playground's private
+MSYS2. The generated profile uses the matching private or native activation
+script and WezTerm config. The existing `output\bin\wezterm\wezterm.cmd`
+remains the self-contained playground console. To configure or regenerate the
+d_t launcher independently, run
 `.\installer\configure-devtools-console.ps1`; pass `-DevToolsRoot` to skip the
-folder picker. The d_t installation and its credentials remain external and
-are not copied into the playground.
+folder picker, and `-NoPrivateMsys2` for a native-only installation. The d_t
+installation and its credentials remain external and are not copied into the
+playground.
 
 On Windows, Yazi uses the configuration seeded under the installation's
 `output\config\yazi` directory. To opt into another existing
@@ -264,11 +258,9 @@ existing customized settings are preserved.
 
 ## Offline bundles
 
-Prepare the selected platform's archives on an approved connected machine:
-
-```powershell
-& C:\path\personal-tools\installer\install.ps1 -PlaygroundRoot D:\bundle -Tools bash,tmux,fzf -DownloadOnly
-```
+The Windows installer is interactive-only and does not provide a separate
+download-only bundle workflow. On Unix, prepare the selected platform's
+archives on an approved connected machine:
 
 ```bash
 bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --tools bash,tmux,fzf --download-only
@@ -277,10 +269,6 @@ bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --tools bas
 Transfer the bundle's `cache` directory and the matching installer/locks. From
 the desired destination, install without network access:
 
-```powershell
-& C:\path\personal-tools\installer\install.ps1 -PlaygroundRoot D:\target -Tools bash,tmux,fzf -PackageDirectory D:\bundle\cache -Offline
-```
-
 ```bash
 bash /path/personal-tools/installer/install.sh --root /path/target --tools bash,tmux,fzf --package-dir /path/bundle/cache --offline
 ```
@@ -288,9 +276,7 @@ bash /path/personal-tools/installer/install.sh --root /path/target --tools bash,
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
 verified. A missing or corrupt archive fails, rather than falling back to the
 network in offline mode. Include all dependencies for the selected tools.
-Windows Yazi, fzf, RustifiedGit, VS Code, and its default extensions use pinned
-release packages and can be included in a verified offline bundle. Unix
-RustifiedGit source builds still
+Unix RustifiedGit source builds still
 cannot be captured in a locked download-only bundle because `main` moves. An
 offline Unix RustifiedGit installation requires an existing local clone with
 cached `origin/main` and Cargo dependencies; it never fetches or updates the

@@ -37,9 +37,33 @@ $helpOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -Help 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The PowerShell installer help command failed.'
 $helpText = $helpOutput -join "`n"
-foreach ($required in @('-Profile dt-shell', '-DevToolsRoot DIR', '-WithYaziHelpers', '-Help, -h')) {
+foreach ($required in @('Usage: install.ps1 -Interactive [options]', '-Interactive            Required', '-WithYaziHelpers', '-Help, -h')) {
     Assert ($helpText.Contains($required)) "The PowerShell installer help omitted $required."
 }
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $noninteractiveOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $repository 'install.ps1') -Tools wezterm 2>&1
+    $noninteractiveExitCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+Assert ($noninteractiveExitCode -ne 0 -and
+    ($noninteractiveOutput -join "`n").Contains('noninteractive installations are no longer supported')) `
+    'The Windows installer accepted a noninteractive installation.'
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $onlyCodexOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $repository 'install.ps1') -Interactive -OnlyCodex 2>&1
+    $onlyCodexExitCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+Assert ($onlyCodexExitCode -ne 0 -and
+    ($onlyCodexOutput -join "`n").Contains('Select Codex from the interactive tool menu')) `
+    'The Codex-only shortcut bypassed the interactive tool menu.'
 $defaultPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The installer default-root dry run failed.'

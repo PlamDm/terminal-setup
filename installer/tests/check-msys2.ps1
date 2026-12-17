@@ -163,7 +163,7 @@ public class Msys2Fixture {
     $env:PD_SELECTED_TOOLS = ''
     $ast = [Management.Automation.Language.Parser]::ParseFile(
         (Join-Path $repository 'install.ps1'), [ref]$null, [ref]$null)
-    foreach ($name in @('Test-Msys2Installation', 'Find-Msys2UnderPath', 'Select-Msys2Root', 'ConvertTo-Msys2Path', 'Initialize-Msys2')) {
+    foreach ($name in @('Test-Msys2Installation', 'Find-Msys2UnderPath', 'Select-Msys2Root', 'Assert-PDPlaygroundOutsideMsys2', 'ConvertTo-Msys2Path', 'Initialize-Msys2')) {
         $definition = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
@@ -461,12 +461,14 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
         ("An activated MSYS shell did not reuse its initialized environment: " +
             "exit=$fastPathExit; output=$fastPathText")
     $nestedRoot = Join-Path $msysRoot 'must-not-create'
-    $ErrorActionPreference = 'Continue'
-    $output = & powershell.exe -NoProfile -File (Join-Path $repository 'install.ps1') `
-        -Tools git -Msys2Root $msysRoot -PlaygroundRoot $nestedRoot 2>&1
-    $exitCode = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    Assert ($exitCode -ne 0 -and ($output -join "`n").Contains('outside the existing MSYS2')) 'Setup allowed a playground inside existing MSYS2.'
+    $nestedRootError = $null
+    try {
+        Assert-PDPlaygroundOutsideMsys2 -PlaygroundRoot $nestedRoot -Msys2Root $msysRoot
+    } catch {
+        $nestedRootError = $_.Exception.Message
+    }
+    Assert ($nestedRootError -eq 'PlaygroundRoot must be outside the existing MSYS2 installation.') `
+        'Setup allowed a playground inside existing MSYS2.'
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Rejected nested playground changed MSYS2.'
 
     function Find-SystemMsys2 { return $msysRoot }

@@ -4,17 +4,16 @@
 Install portable terminal tools under output.
 
 .DESCRIPTION
-The Windows default installs prebuilt Yazi, fzf, RustifiedGit, btop and VS Code.
-VS Code and its user data/extensions live under output\bin\vs_code and
-are not added to PATH or environment variables. Use -Profile dt-shell to reuse
-d_t MSYS2 read-only and generate a sourceable activation script without editing
-d_t startup files.
+Windows installations use the interactive installer. VS Code and its user
+data/extensions live under output\bin\vs_code and are not added to PATH or
+environment variables.
 
 .PARAMETER Help
 Print the installer options.
 
-.PARAMETER Profile
-Select the dt-shell profile.
+.PARAMETER Interactive
+Choose the installation root, tools and MSYS2 setup interactively. Required
+for Windows installations.
 
 .PARAMETER WithYaziHelpers
 Install optional Yazi preview and search packages with MSYS2.
@@ -23,7 +22,7 @@ Install optional Yazi preview and search packages with MSYS2.
 .\install.ps1 -Help
 
 .EXAMPLE
-.\install.ps1 -Profile dt-shell
+.\install.ps1 -Interactive
 #>
 [CmdletBinding()]
 param(
@@ -54,35 +53,31 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($Help) {
     @'
-Usage: install.ps1 [options]
+Usage: install.ps1 -Interactive [options]
 
-Windows default: install prebuilt Yazi, fzf, btop, RustifiedGit and VS Code.
-VS Code stays in bin\vs_code with portable data and extensions, outside PATH.
-Native tools skip private MSYS2. Bash, Git, tmux, optional Yazi helpers and
-RustifiedGit development require MSYS2.
-Output defaults to the repository's output folder.
+Windows installations use the interactive menus to choose the install root,
+tools and MSYS2 setup. Native-only WezTerm can still create the d_t console
+launcher; that launcher uses d_t's separate MSYS2 installation.
 
-  -Tools LIST             Select comma-separated tool IDs.
-  -Profile dt-shell       Reuse d_t MSYS2 read-only; generate activate-dt.sh.
-  -DevToolsRoot DIR       Select the d_t root for -Profile dt-shell.
-  -WithYaziHelpers        Install optional Yazi preview/search packages with MSYS2.
-  -Interactive            Choose root/tools; MSYS2 is offered only when needed.
-  -OnlyCodex              Install only Codex.
-  -RustifiedGitDev        Prepare a RustifiedGit source/development checkout.
-  -DownloadOnly           Prepare a verified offline package bundle.
+  -Interactive            Required; choose root, tools and MSYS2 setup.
+  -PlaygroundRoot DIR     Set the initial installation root.
+  -WithYaziHelpers        Install optional Yazi preview/search packages.
+  -RustifiedGitDev        Prepare the RustifiedGit development environment.
   -PackageDirectory DIR   Use verified packages from a local bundle.
   -Offline                Never download missing packages.
   -Msys2Root DIR          Reuse an existing MSYS2 installation.
   -Msys2SearchPath DIR    Search below a folder for an MSYS2 installation.
   -UseExistingMsys2       Find and reuse an existing MSYS2 installation.
   -Msys2ReadOnly          Reuse installed MSYS2 packages without modifying them.
-  -PlaygroundRoot DIR     Choose another installation root.
   -DryRun                 Preview selections without changing files.
   -Activate               Opt into persistent PATH registration.
   -NoActivate             Leave persistent PATH and profiles unchanged.
   -Help, -h               Show this help.
 '@ | Write-Output
     exit 0
+}
+if (-not $Interactive -and -not $DryRun) {
+    throw 'Run the Windows installer with -Interactive; noninteractive installations are no longer supported.'
 }
 if (-not $PSBoundParameters.ContainsKey('PlaygroundRoot')) {
     $PlaygroundRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'output'
@@ -96,8 +91,13 @@ if ($PlaygroundRoot -eq [IO.Path]::GetPathRoot($PlaygroundRoot).TrimEnd('\', '/'
     throw 'Choose a dedicated installation folder, not a drive root or your user profile.'
 }
 if ($Activate -and $NoActivate) { throw 'Choose either -Activate or -NoActivate.' }
-if ($DownloadOnly -and $Interactive) { throw 'Use -Tools, not -Interactive, to select an offline bundle.' }
+if ($DownloadOnly -and $Interactive) {
+    throw 'The Windows interactive installer does not support -DownloadOnly.'
+}
 if ($RustifiedGitDev -and $OnlyCodex) { throw 'RustifiedGit development cannot be combined with -OnlyCodex.' }
+if ($OnlyCodex -and $Interactive) {
+    throw 'Select Codex from the interactive tool menu instead of using -OnlyCodex.'
+}
 if ($RustifiedGitDev -and $DownloadOnly) { throw 'RustifiedGit development requires a source checkout and cannot use -DownloadOnly.' }
 $NoActivate = -not $Activate
 $installRoot = Join-Path $PlaygroundRoot 'install'
@@ -127,7 +127,7 @@ if ($DevToolsRoot -and $Profile -ine 'dt-shell') {
 }
 if ($Profile -ieq 'dt-shell') {
     if ($OnlyCodex -or $Interactive -or $RustifiedGitDev -or $Activate) {
-        throw '-Profile dt-shell cannot be combined with -OnlyCodex, -Interactive, -RustifiedGitDev or -Activate.'
+        throw '-Profile dt-shell is not available in the Windows interactive installer.'
     }
     if ($WithYaziHelpers) {
         throw '-WithYaziHelpers cannot be combined with -Profile dt-shell because the selected d_t MSYS2 runtime is read-only.'
@@ -493,6 +493,17 @@ function Find-SystemMsys2 {
     }
     return $null
 }
+function Assert-PDPlaygroundOutsideMsys2 {
+    param([string] $PlaygroundRoot, [string] $Msys2Root)
+    $normalizedPlaygroundRoot = [IO.Path]::GetFullPath($PlaygroundRoot).TrimEnd('\', '/')
+    $normalizedMsys2Root = [IO.Path]::GetFullPath($Msys2Root).TrimEnd('\', '/')
+    $msys2Prefix = $normalizedMsys2Root + '\'
+    if ($normalizedPlaygroundRoot.Equals($normalizedMsys2Root, [StringComparison]::OrdinalIgnoreCase) -or
+        $normalizedPlaygroundRoot.StartsWith($msys2Prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'PlaygroundRoot must be outside the existing MSYS2 installation.'
+    }
+}
+
 function Select-Msys2Root {
     param([string] $DefaultRoot, [switch] $UsePrivateRoot)
     if ($Msys2Root) {
@@ -1488,11 +1499,7 @@ if (-not $noMsys2Install) {
     }
     if ($msysRoot -match '\s') { throw 'MSYS2 must be installed in a path without whitespace.' }
     if ($msys2.PreserveInstalled) {
-        $normalizedRoot = [IO.Path]::GetFullPath($PlaygroundRoot).TrimEnd('\', '/')
-        if ($normalizedRoot.Equals($msysRoot, [StringComparison]::OrdinalIgnoreCase) -or
-            $normalizedRoot.StartsWith($msysRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'PlaygroundRoot must be outside the existing MSYS2 installation.'
-        }
+        Assert-PDPlaygroundOutsideMsys2 -PlaygroundRoot $PlaygroundRoot -Msys2Root $msysRoot
     }
     if ($Interactive -and $msys2.PreserveInstalled -and -not $Msys2ReadOnly -and -not $OnlyCodex) {
         $answer = Read-PDConsoleLine 'Use existing MSYS2 packages as-is and skip unavailable tools? [Y/n] '
@@ -1618,12 +1625,12 @@ try {
     }
 }
 if (-not $NoActivate -and -not $vscodeOnlyInstall) { Register-WindowsPath }
-if ((Test-PDSelected 'wezterm') -and -not $noMsys2Install) {
+if (Test-PDSelected 'wezterm') {
     $consoleSetup = Join-Path $PSScriptRoot 'configure-devtools-console.ps1'
     if (-not (Test-Path -LiteralPath $consoleSetup -PathType Leaf)) {
         throw "The d_t console setup script is missing: $consoleSetup"
     }
-    & $consoleSetup -PlaygroundRoot $PlaygroundRoot
+    & $consoleSetup -PlaygroundRoot $PlaygroundRoot -NoPrivateMsys2:$noMsys2Install
 }
 if ($vscodeOnlyInstall) {
     Write-Host "[playground] Ready. Launch VS Code directly from $(Join-Path $binDirectory 'vs_code\Code.exe'). No MSYS2 or PATH changes were made."

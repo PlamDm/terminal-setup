@@ -77,6 +77,9 @@ try {
 
     $bashConfig = Join-Path $PlaygroundRoot 'config\bash\devtools-console.bashrc'
     $weztermConfig = Join-Path $PlaygroundRoot 'config\wezterm\devtools-console.lua'
+    Assert (-not $installer.Contains("if ((Test-PDSelected 'wezterm') -and -not `$noMsys2Install)") -and
+        $installer.Contains('& $consoleSetup -PlaygroundRoot $PlaygroundRoot -NoPrivateMsys2:$noMsys2Install')) `
+        'The installer does not configure the d_t launcher for both private and native WezTerm.'
     Assert (Test-Path -LiteralPath $launcher -PathType Leaf) 'The d_t WezTerm launcher was not created.'
     Assert (-not (Test-Path -LiteralPath $legacyLauncher)) 'The legacy d_t launcher was not moved into the WezTerm folder.'
     Assert (([IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'config\path\devtools-root.txt')).Trim()) -ceq $DevToolsRoot) `
@@ -99,7 +102,9 @@ try {
     Assert ($weztermContent.Contains("MSYSTEM = 'MSYS2'")) 'The WezTerm profile does not select the d_t MSYS2 environment.'
     Assert ($weztermContent.Contains('PD_TERMINAL_SETUP_ROOT = root')) 'The WezTerm profile does not preserve the playground root for activation.'
     Assert ($weztermContent.Contains("os.getenv('DEVTOOLS_BASH_EXE')")) 'The WezTerm profile does not use the configured Bash executable.'
-    Assert ($weztermContent.Contains("dofile(root .. '/config/wezterm/wezterm.lua')")) 'The d_t profile does not load personal-tools WezTerm settings.'
+    Assert ($weztermContent.Contains("local config_name = os.getenv('PD_NO_PRIVATE_MSYS2') == '1'") -and
+        $weztermContent.Contains("dofile(root .. '/config/wezterm/' .. config_name)")) `
+        'The d_t profile does not select the matching private or native WezTerm config.'
     Assert ($weztermContent.Contains('devtools-console.bashrc')) 'The WezTerm profile does not use the generated startup file.'
     $defaultWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'wezterm.lua'))
     $templateWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'templates\wezterm\wezterm.lua'))
@@ -134,6 +139,10 @@ try {
         'The launcher does not forward the optional open directory.'
     Assert ($launcherContent.Contains('set "DEVTOOLS_BASH_EXE=%PD_DEVTOOLS_ROOT%\bin\MSYS2Portable\App\msys64\usr\bin\bash.exe"')) `
         'The launcher does not select d_t Bash for the WezTerm profile.'
+    Assert ($launcherContent.Contains('set "PD_NO_PRIVATE_MSYS2="')) `
+        'The private WezTerm launcher did not clear inherited native-only mode.'
+    Assert ($bashContent.Contains('activate.sh') -and -not $bashContent.Contains('activate-native.sh')) `
+        'The private WezTerm profile does not source the private activation script.'
     $startMenuShortcutPath = Join-Path $StartMenuDirectory 'WezTerm d_t.lnk'
     Assert (Test-Path -LiteralPath $startMenuShortcutPath -PathType Leaf) `
         'The current-user Start Menu shortcut was not created.'
@@ -159,6 +168,60 @@ try {
         -StartMenuDirectory $StartMenuDirectory
     Assert (([IO.File]::ReadAllText($launcher)) -ceq $initialLauncherContent) `
         'Reconfiguring the same d_t root changed the launcher unexpectedly.'
+
+    $nativePlaygroundRoot = Join-Path $base 'native-output'
+    $nativeStartMenuDirectory = Join-Path $base 'native-start-menu'
+    $nativeWezterm = Join-Path $nativePlaygroundRoot 'install\wezterm\test\wezterm.exe'
+    $nativeWeztermGui = Join-Path $nativePlaygroundRoot 'install\wezterm\test\wezterm-gui.exe'
+    foreach ($directory in @(
+        (Split-Path -Parent $nativeWezterm),
+        (Join-Path $nativePlaygroundRoot 'state'),
+        (Join-Path $nativePlaygroundRoot 'config\wezterm'),
+        (Join-Path $nativePlaygroundRoot 'bin')
+    )) {
+        [IO.Directory]::CreateDirectory($directory) | Out-Null
+    }
+    [IO.File]::WriteAllText($nativeWezterm, '')
+    [IO.File]::WriteAllText($nativeWeztermGui, '')
+    [IO.File]::WriteAllText(
+        (Join-Path $nativePlaygroundRoot 'state\windows-commands.tsv'),
+        "wezterm`tinstall\wezterm\test\wezterm.exe`n"
+    )
+    [IO.File]::WriteAllText(
+        (Join-Path $nativePlaygroundRoot 'config\wezterm\wezterm.lua'),
+        'return {}'
+    )
+    [IO.File]::WriteAllText(
+        (Join-Path $nativePlaygroundRoot 'activate-native.sh'),
+        '# Managed by terminal-setup native-only activation.'
+    )
+    $nativeConfigPath = Join-Path $nativePlaygroundRoot 'config\wezterm\wezterm-native.lua'
+    $nativeConfigError = $null
+    try {
+        & (Join-Path $repository 'configure-devtools-console.ps1') `
+            -PlaygroundRoot $nativePlaygroundRoot -DevToolsRoot $DevToolsRoot `
+            -NoPrivateMsys2 -StartMenuDirectory $nativeStartMenuDirectory
+    } catch {
+        $nativeConfigError = $_.Exception.Message
+    }
+    Assert ($nativeConfigError -eq "The native-only WezTerm config is missing: $nativeConfigPath") `
+        'Native-only launcher setup succeeded without its WezTerm config.'
+    Copy-Item -LiteralPath (Join-Path $repository 'templates\wezterm\wezterm-native.lua') `
+        -Destination $nativeConfigPath
+    & (Join-Path $repository 'configure-devtools-console.ps1') `
+        -PlaygroundRoot $nativePlaygroundRoot -DevToolsRoot $DevToolsRoot `
+        -NoPrivateMsys2 -StartMenuDirectory $nativeStartMenuDirectory
+    $nativeLauncher = Join-Path $nativePlaygroundRoot 'bin\wezterm\wezterm-dt.cmd'
+    $nativeLauncherContent = [IO.File]::ReadAllText($nativeLauncher)
+    $nativeBashConfig = [IO.File]::ReadAllText(
+        (Join-Path $nativePlaygroundRoot 'config\bash\devtools-console.bashrc')
+    )
+    Assert ($nativeLauncherContent.Contains('set "PD_NO_PRIVATE_MSYS2=1"') -and
+        -not $nativeLauncherContent.Contains('%PD_ROOT%\install\msys2')) `
+        'The native d_t launcher retained the playground private-MSYS2 environment.'
+    Assert ($nativeBashConfig.Contains('activate-native.sh') -and
+        -not $nativeBashConfig.Contains('activate.sh')) `
+        'The native d_t profile does not source native activation.'
 
     [IO.File]::WriteAllText($launcher, 'user file')
     try {

@@ -18,7 +18,7 @@ MSYS2. Interactive mode offers a Skip option for MSYS2-dependent selections.
 Run the installer from the repository root:
 
 ```powershell
-.\installer\install.ps1 -Tools bash,tmux,yazi,fzf,copilot
+.\installer\install.ps1 -Interactive
 ```
 
 To name the local checkout `personal-tools`:
@@ -32,23 +32,20 @@ bash ./installer/install.sh --tools bash,tmux,yazi,fzf,copilot
 ```
 
 For an optional RustifiedGit development checkout and Rust/Cargo environment,
-run `.\installer\install.ps1 -RustifiedGitDev` on Windows or
+run `.\installer\install.ps1 -Interactive -RustifiedGitDev` on Windows or
 `bash ./installer/install.sh --rustifiedgit-dev` on Unix. The clone is placed
 under `output/src/RustifiedGit`; see the installer guide to activate it.
 Windows runtime installs use the pinned RustifiedGit release executable;
 `-RustifiedGitDev` still clones upstream `main` for development.
 
-For the normal Windows d_t Bash environment, use
-`.\installer\install.ps1 -Profile dt-shell`. It installs the d_t profile's
-default CLI tools (`yazi`, `fzf`, `btop`, `rustifiedgit`, and `vscode`) under
-`output`, reuses d_t's MSYS2 without changing its packages, and creates
-`output\activate-dt.sh`. It does not edit d_t's `.bashrc`; source that
-file there manually (for example, `. /path/to/personal-tools/output/activate-dt.sh`).
-Override the tool list with `-Tools` and the d_t root with `-DevToolsRoot`.
-With `-Interactive`, tool selection comes before the MSYS2 choice; a
-VS Code-only selection skips MSYS2 automatically.
+On Windows, the interactive installer is the only supported installation
+entry point. Select WezTerm to configure the d_t console launcher; this works
+with either private or native-only WezTerm. Setup asks for the separate d_t
+root, whose MSYS2 Bash remains required by the d_t console.
 
-With no `-Tools` / `--tools` selection, the installer requests the full
-supported set. The default output is `output/`; see
+The Unix installer continues to support command-line tool selection and
+defaults to the full supported set when `--tools` is omitted. The Windows
+interactive menu lets you choose tools and whether to install or skip private
+MSYS2. The default output is `output/`; see
 [the installer guide](installer/README.md) for tool selection, offline
 installation, platform support, and relocation.
