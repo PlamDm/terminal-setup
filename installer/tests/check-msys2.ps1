@@ -396,8 +396,10 @@ export PD_MSYS2_PACKAGES_READY=1
 mkdir -p "$PD_ROOT/state" "$PD_ROOT/bin/code" "$PD_ROOT/bin/vs_code"
 printf 'code\tinstall/vscode/v1/Code.exe\n' > "$PD_ROOT/state/windows-commands.tsv"
 printf '%s\n' '@echo off' 'rem Managed by terminal-setup.' > "$PD_ROOT/bin/code/code.cmd"
-PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --tools bash,git
-PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --only-codex
+PD_MSYS2_READY=1 PD_SELECTION_MODE=explicit PD_SELECTED_TOOLS=bash,git \
+  "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT"
+PD_MSYS2_READY=1 PD_SELECTION_MODE=explicit PD_SELECTED_TOOLS=codex \
+  "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --only-codex
 '@)
     $output = & $testBash --noprofile --norc $rootCheck.Replace('\', '/') $repository.Replace('\', '/') $unixPlayground / 2>&1
     Assert ($LASTEXITCODE -eq 0) ("Root-mounted toolchain or launchers failed: " + ($output -join "`n"))
@@ -538,6 +540,8 @@ export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PL
     $env:PD_DEVTOOLS_HOME = $null
     [IO.File]::WriteAllText($env:PD_MSYS_FIXTURE_LOG, '')
     $readOnlyBefore = Get-Msys2Snapshot
+    $env:PD_SELECTION_MODE = 'explicit'
+    $env:PD_SELECTED_TOOLS = 'git,yazi,rustifiedgit'
     $ErrorActionPreference = 'Continue'
     $output = & $testBash --noprofile --norc (Join-Path $repository 'install.sh').Replace('\', '/') `
         --root (ConvertTo-Msys2Path -Path $readOnlyRoot) --msys2-root / --msys2-read-only --no-activate 2>&1

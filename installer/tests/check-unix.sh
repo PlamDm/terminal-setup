@@ -273,13 +273,14 @@ pd_test_install_entrypoint() (
     shift 3
     if ! (cd "$pd_cwd"; HOME="$pd_home" PD_USER_HOME="$pd_home" XDG_CONFIG_HOME="$pd_home/config" \
         XDG_CACHE_HOME="$pd_home/cache" XDG_DATA_HOME="$pd_home/data" PD_SKIP_DESKTOP_PATH=1 \
-        BASH_ENV= ENV= "$pd_host_bash" --noprofile --norc "$pd_installer" "$@") > "$pd_log" 2>&1; then
+        PD_SELECTION_MODE=explicit PD_SELECTED_TOOLS=bash BASH_ENV= ENV= \
+        "$pd_host_bash" --noprofile --norc "$pd_installer" "$@") > "$pd_log" 2>&1; then
       cat "$pd_log" >&2
       die "Actual install.sh fixture failed: $pd_installer $*"
     fi
   }
   pd_ep_run "$pd_root" "$pd_source/install.sh" "$pd_test/entrypoint-first.log" \
-    --root "$pd_root" --tools bash --offline --package-dir "$pd_bundle" --no-activate
+    --root "$pd_root" --offline --package-dir "$pd_bundle" --no-activate
   [ "$(cat "$pd_root/state/conda/bash.prefix")" = "$pd_root/install/conda/bash" ]
   [ "$("$pd_root/bin/bash/bash" --version)" = "$pd_root/install/conda/bash" ]
   [ -f "$pd_root/templates/bash/bashrc" ] && [ -f "$pd_root/config/bash/bashrc" ]
@@ -298,7 +299,7 @@ pd_test_install_entrypoint() (
   printf 'user-maintained Bash configuration\n' > "$pd_root/config/bash/bashrc"
   printf 'new missing-only seed\n' > "$pd_root/templates/bash/new-default"
   pd_ep_run "$pd_root" "$pd_source/install.sh" "$pd_test/entrypoint-rerun.log" \
-    --root "$pd_root" --tools bash --offline --package-dir "$pd_bundle" --no-activate
+    --root "$pd_root" --offline --package-dir "$pd_bundle" --no-activate
   [ "$(cat "$pd_root/templates/bash/bashrc")" = 'user-maintained Bash template' ]
   [ "$(cat "$pd_root/config/bash/bashrc")" = 'user-maintained Bash configuration' ]
   [ "$(cat "$pd_root/config/bash/new-default")" = 'new missing-only seed' ]
@@ -307,7 +308,7 @@ pd_test_install_entrypoint() (
 
   mv "$pd_root" "$pd_moved"
   pd_ep_run "$pd_moved" "$pd_source/install.sh" "$pd_test/entrypoint-moved.log" \
-    --root "$pd_moved" --tools bash --offline --no-activate
+    --root "$pd_moved" --offline --no-activate
   [ "$(cat "$pd_moved/state/conda/bash.prefix")" = "$pd_moved/install/conda/bash" ]
   [ "$("$pd_moved/install/conda/bash/bin/bash")" = "$pd_moved/install/conda/bash" ]
   [ "$(cat "$pd_moved/templates/bash/bashrc")" = 'user-maintained Bash template' ]
@@ -321,7 +322,7 @@ pd_test_install_entrypoint() (
   mkdir "$pd_download"
   export PD_EP_ALLOW_FETCH=1
   pd_ep_run "$pd_download" "$pd_source/install.sh" "$pd_test/entrypoint-download.log" \
-    --root "$pd_download" --tools bash --download-only --package-dir "$pd_output_bundle" --activate
+    --root "$pd_download" --download-only --package-dir "$pd_output_bundle" --activate
   [ -f "$pd_output_bundle/$pd_sha-example-1.0-0.conda" ]
   [ -f "$pd_output_bundle/$pd_mamba_sha-micromamba-2.10.0.tar.bz2" ]
   [ "$(wc -l < "$PD_EP_FETCH_LOG")" -eq 2 ]

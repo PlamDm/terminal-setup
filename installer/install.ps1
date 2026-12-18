@@ -4,16 +4,19 @@
 Install portable terminal tools under output.
 
 .DESCRIPTION
-Windows installations use the interactive installer. VS Code and its user
-data/extensions live under output\bin\vs_code and are not added to PATH or
-environment variables.
+Windows installations use the interactive installer by default. VS Code and
+its user data/extensions live under output\bin\vs_code and are not added to PATH
+or environment variables.
 
 .PARAMETER Help
 Print the installer options.
 
 .PARAMETER Interactive
-Choose the installation root, tools and MSYS2 setup interactively. Required
-for Windows installations.
+Choose the installation root, tools and MSYS2 setup interactively. This is the
+default for regular installations.
+
+.PARAMETER OnlyCodex
+Limit the interactive tool menu to Codex.
 
 .PARAMETER WithYaziHelpers
 Install optional Yazi preview and search packages with MSYS2.
@@ -22,7 +25,7 @@ Install optional Yazi preview and search packages with MSYS2.
 .\install.ps1 -Help
 
 .EXAMPLE
-.\install.ps1 -Interactive
+.\install.ps1
 #>
 [CmdletBinding()]
 param(
@@ -35,7 +38,6 @@ param(
     [switch] $Activate,
     [switch] $UseExistingMsys2,
     [switch] $Msys2ReadOnly,
-    [string[]] $Tools = @(),
     [string] $Profile,
     [string] $PackageDirectory,
     [switch] $Offline,
@@ -53,13 +55,14 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($Help) {
     @'
-Usage: install.ps1 -Interactive [options]
+Usage: install.ps1 [options]
 
-Windows installations use the interactive menus to choose the install root,
-tools and MSYS2 setup. Native-only WezTerm can still create the d_t console
-launcher; that launcher uses d_t's separate MSYS2 installation.
+Windows installations use interactive menus by default to choose the install
+root, tools and MSYS2 setup. Native-only WezTerm can still create the d_t
+console launcher; that launcher uses d_t's separate MSYS2 installation.
 
-  -Interactive            Required; choose root, tools and MSYS2 setup.
+  -Interactive            Explicitly request the interactive menus (default).
+  -OnlyCodex              Limit the interactive tool menu to Codex.
   -PlaygroundRoot DIR     Set the initial installation root.
   -WithYaziHelpers        Install optional Yazi preview/search packages.
   -RustifiedGitDev        Prepare the RustifiedGit development environment.
@@ -76,7 +79,14 @@ launcher; that launcher uses d_t's separate MSYS2 installation.
 '@ | Write-Output
     exit 0
 }
-if (-not $Interactive -and -not $DryRun) {
+$inheritedSelectionMode = [Environment]::GetEnvironmentVariable('PD_SELECTION_MODE', 'Process')
+$inheritedSelectedTools = [Environment]::GetEnvironmentVariable('PD_SELECTED_TOOLS', 'Process')
+$hasInheritedSelection = -not $Interactive -and $inheritedSelectionMode -eq 'explicit' -and
+    -not [string]::IsNullOrWhiteSpace($inheritedSelectedTools)
+if (-not $Interactive -and -not $hasInheritedSelection -and -not $DownloadOnly) {
+    $Interactive = $true
+}
+if (-not $Interactive -and -not $DryRun -and -not $DownloadOnly -and -not $hasInheritedSelection) {
     throw 'Run the Windows installer with -Interactive; noninteractive installations are no longer supported.'
 }
 if (-not $PSBoundParameters.ContainsKey('PlaygroundRoot')) {
@@ -95,9 +105,6 @@ if ($DownloadOnly -and $Interactive) {
     throw 'The Windows interactive installer does not support -DownloadOnly.'
 }
 if ($RustifiedGitDev -and $OnlyCodex) { throw 'RustifiedGit development cannot be combined with -OnlyCodex.' }
-if ($OnlyCodex -and $Interactive) {
-    throw 'Select Codex from the interactive tool menu instead of using -OnlyCodex.'
-}
 if ($RustifiedGitDev -and $DownloadOnly) { throw 'RustifiedGit development requires a source checkout and cannot use -DownloadOnly.' }
 $NoActivate = -not $Activate
 $installRoot = Join-Path $PlaygroundRoot 'install'
@@ -106,13 +113,17 @@ $configDirectory = Join-Path $PlaygroundRoot 'config'
 $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
 $msysRoot = Join-Path $installRoot 'msys2'
 $headers = @{ 'User-Agent' = 'terminal-setup'; 'Accept' = 'application/vnd.github+json' }
-$selectedTools = @($Tools | ForEach-Object { $_.Split(',') })
-if ($RustifiedGitDev -and -not $PSBoundParameters.ContainsKey('Tools') -and -not $Interactive) {
+$selectedTools = if ($hasInheritedSelection) {
+    @($inheritedSelectedTools.Split(',') | Where-Object { $_ })
+} else {
+    @()
+}
+if ($RustifiedGitDev -and -not $hasInheritedSelection -and -not $Interactive) {
     $selectedTools = @('git')
 } elseif ($RustifiedGitDev -and $selectedTools -notcontains 'git') {
     $selectedTools += 'git'
 }
-if (-not $PSBoundParameters.ContainsKey('Tools') -and -not $Interactive -and
+if (-not $hasInheritedSelection -and -not $Interactive -and
     -not $OnlyCodex -and -not $RustifiedGitDev) {
     $selectedTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode')
 }
@@ -126,8 +137,8 @@ if ($DevToolsRoot -and $Profile -ine 'dt-shell') {
     throw '-DevToolsRoot can only be used with -Profile dt-shell.'
 }
 if ($Profile -ieq 'dt-shell') {
-    if ($OnlyCodex -or $Interactive -or $RustifiedGitDev -or $Activate) {
-        throw '-Profile dt-shell is not available in the Windows interactive installer.'
+    if ($OnlyCodex -or $RustifiedGitDev -or $Activate) {
+        throw '-Profile dt-shell cannot be combined with -OnlyCodex, -RustifiedGitDev or -Activate.'
     }
     if ($WithYaziHelpers) {
         throw '-WithYaziHelpers cannot be combined with -Profile dt-shell because the selected d_t MSYS2 runtime is read-only.'
@@ -135,7 +146,7 @@ if ($Profile -ieq 'dt-shell') {
     if ($Msys2SearchPath -or $UseExistingMsys2) {
         throw '-Profile dt-shell selects a specific read-only MSYS2 root; do not combine it with -Msys2SearchPath or -UseExistingMsys2.'
     }
-    if (-not $PSBoundParameters.ContainsKey('Tools')) {
+    if (-not $hasInheritedSelection) {
         $selectedTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode')
     }
     if (-not $DevToolsRoot) {
@@ -161,10 +172,6 @@ if ($Profile -ieq 'dt-shell') {
     $Msys2Root = $profileMsysRoot
     $msysRoot = $profileMsysRoot
     $Msys2ReadOnly = $true
-    if (-not $DryRun -and -not $DownloadOnly -and $selectedTools -contains 'rustifiedgit' -and
-        -not (Test-Path -LiteralPath (Join-Path $DevToolsHome '.gitconfig') -PathType Leaf)) {
-        throw "The d_t RustifiedGit launcher requires a Git config at $(Join-Path $DevToolsHome '.gitconfig')."
-    }
 }
 $launcherGroups = @{}
 $binLayoutPath = Join-Path $PSScriptRoot 'lib\bin-layout.tsv'
@@ -184,9 +191,6 @@ function Get-PDCommandGroup {
     }
     return $launcherGroups[$Name]
 }
-if ($Tools.Count -and $OnlyCodex) { throw 'Choose -Tools or -OnlyCodex, not both.' }
-if ($PSBoundParameters.ContainsKey('Tools') -and $selectedTools.Count -eq 0) { throw '-Tools must select at least one tool.' }
-if ($Tools.Count -and $Interactive) { throw 'Choose -Tools or -Interactive, not both.' }
 foreach ($tool in $selectedTools) {
     if ($tool -notin @((Get-PDInteractiveCatalog -Platform windows).Id)) { throw "Unknown Windows tool selection: $tool" }
 }
@@ -1349,13 +1353,13 @@ if ($DryRun) {
     $plan = @((Get-PDInteractiveCatalog -Platform windows) | Where-Object { Test-PDSelected $_.Id })
     if ($Interactive) { Write-Host '[playground] Tools will be selected interactively.' }
     else { Write-Host ('[playground] Selected tools and dependencies: ' + ($plan.Id -join ', ')) }
-    if ($Interactive) {
+    if ($Profile -ieq 'dt-shell') {
+        Write-Host "[playground] Reuse d_t MSYS2 read-only at $msysRoot."
+        Write-Host '[playground] Leave d_t startup files unchanged; source activate-dt.sh manually.'
+    } elseif ($Interactive) {
         Write-Host '[playground] MSYS2 is only needed for Bash, Git, optional Yazi helpers, or RustifiedGit development.'
     } elseif ($noMsys2Install) {
         Write-Host '[playground] Skip MSYS2; the selected Windows tools do not require its runtime.'
-    } elseif ($Profile -ieq 'dt-shell') {
-        Write-Host "[playground] Reuse d_t MSYS2 read-only at $msysRoot."
-        Write-Host "[playground] Leave d_t startup files unchanged; source activate-dt.sh manually."
     } else {
         Write-Host "[playground] Use private MSYS2 in $msysRoot unless reuse is explicitly requested."
     }
@@ -1439,10 +1443,12 @@ if ($Interactive) {
     $cacheDirectory = Join-Path $PlaygroundRoot 'cache'
     $msysRoot = Join-Path $installRoot 'msys2'
 }
-if ($Interactive -and -not $OnlyCodex) {
+if ($Interactive) {
     $toolSelectionMsysRoot = if ($Msys2Root) { $Msys2Root } else { $msysRoot }
+    $menuInitialSelection = if ($Profile -ieq 'dt-shell') { $selectedTools } else { @() }
     $selection = Show-PDToolSelectionMenu -PlaygroundRoot $PlaygroundRoot -MsysRoot $toolSelectionMsysRoot `
-        -Msys2ReadOnly $Msys2ReadOnly -RustifiedGitDev:$RustifiedGitDev
+        -Msys2ReadOnly $Msys2ReadOnly -OnlyCodex:$OnlyCodex `
+        -InitialSelection $menuInitialSelection -RustifiedGitDev:$RustifiedGitDev
     if ($null -eq $selection) {
         Write-Host '[playground] Installation cancelled.'
         exit 0
@@ -1452,8 +1458,11 @@ if ($Interactive -and -not $OnlyCodex) {
         Write-Host '[playground] No tools selected; nothing was installed.'
         exit 0
     }
-} elseif ($Interactive) {
-    $selectedTools = @('codex')
+}
+if ($Profile -ieq 'dt-shell' -and -not $DryRun -and -not $DownloadOnly -and
+    $selectedTools -contains 'rustifiedgit' -and
+    -not (Test-Path -LiteralPath (Join-Path $DevToolsHome '.gitconfig') -PathType Leaf)) {
+    throw "The d_t RustifiedGit launcher requires a Git config at $(Join-Path $DevToolsHome '.gitconfig')."
 }
 $selectedTools = @(Resolve-PDSelectedTools -SelectedTools $selectedTools `
     -RustifiedGitDev:$RustifiedGitDev)

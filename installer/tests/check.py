@@ -676,7 +676,7 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
             environment = dict(os.environ, PATH=str(guards) + os.pathsep + os.environ["PATH"])
             for platform in ("macos", "linux", "windows"):
                 result = subprocess.run(
-                    [BASH, str(ROOT / "install.sh"), "--dry-run", "--interactive", "--platform", platform,
+                    [BASH, str(ROOT / "install.sh"), "--dry-run", "--platform", platform,
                      "--root", shell_path(base / "must-not-exist")],
                     env=environment, capture_output=True, text=True,
                 )
@@ -687,27 +687,30 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
                 self.assertIn("/bin", result.stdout)
                 self.assertFalse(marker.exists())
                 self.assertFalse((base / "must-not-exist").exists())
+                selection_environment = dict(
+                    environment,
+                    PD_SELECTION_MODE="explicit",
+                    PD_SELECTED_TOOLS="bash,yazi,fzf,codex",
+                )
                 selected = subprocess.run(
                     [BASH, str(ROOT / "install.sh"), "--dry-run", "--platform", platform,
-                     "--tools", "bash,yazi,fzf,codex", "--root", shell_path(base / "must-not-exist")],
-                    env=environment, capture_output=True, text=True,
+                     "--root", shell_path(base / "must-not-exist")],
+                    env=selection_environment, capture_output=True, text=True,
                 )
                 self.assertEqual(selected.returncode, 0, selected.stderr)
                 self.assertIn("Selected tools: bash,yazi,fzf,codex", selected.stdout)
                 self.assertFalse(marker.exists())
                 self.assertFalse((base / "must-not-exist").exists())
 
-            for removed_tool in ("tmux", "pwsh"):
-                with self.subTest(removed_tool=removed_tool):
-                    rejected = subprocess.run(
-                        [BASH, str(ROOT / "install.sh"), "--dry-run", "--platform", "windows",
-                         "--tools", removed_tool, "--root", shell_path(base / "must-not-exist")],
-                        env=environment, capture_output=True, text=True,
-                    )
-                    self.assertNotEqual(rejected.returncode, 0)
-                    self.assertIn(f"Unsupported tool selection: {removed_tool} on windows.", rejected.stderr)
-                    self.assertFalse(marker.exists())
-                    self.assertFalse((base / "must-not-exist").exists())
+            removed_selector = subprocess.run(
+                [BASH, str(ROOT / "install.sh"), "--dry-run", "--tools", "bash",
+                 "--root", shell_path(base / "must-not-exist")],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertNotEqual(removed_selector.returncode, 0)
+            self.assertIn("Unknown option: --tools", removed_selector.stderr)
+            self.assertFalse(marker.exists())
+            self.assertFalse((base / "must-not-exist").exists())
 
     def test_codex_only_preview_skips_other_installs(self):
         result = subprocess.run(
@@ -719,18 +722,24 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
         self.assertNotIn("Build https://", result.stdout)
 
     def test_rustifiedgit_dev_preview_and_invalid_modes(self):
+        runtime_environment = dict(
+            os.environ, PD_SELECTION_MODE="explicit", PD_SELECTED_TOOLS="rustifiedgit"
+        )
         runtime = subprocess.run(
-            [BASH, str(ROOT / "install.sh"), "--dry-run", "--tools", "rustifiedgit"],
-            capture_output=True, text=True, check=True,
+            [BASH, str(ROOT / "install.sh"), "--dry-run"],
+            env=runtime_environment, capture_output=True, text=True, check=True,
         )
         if os.name == "nt":
             self.assertIn("RustifiedGit uses the pinned prebuilt Windows release", runtime.stdout)
         else:
             self.assertIn("RustifiedGit is cloned under", runtime.stdout)
             self.assertIn("latest origin/main", runtime.stdout)
+        dev_environment = dict(
+            os.environ, PD_SELECTION_MODE="explicit", PD_SELECTED_TOOLS="git"
+        )
         result = subprocess.run(
             [BASH, str(ROOT / "install.sh"), "--dry-run", "--rustifiedgit-dev"],
-            capture_output=True, text=True, check=True,
+            env=dev_environment, capture_output=True, text=True, check=True,
         )
         self.assertIn("Selected tools: git", result.stdout)
         self.assertIn("RustifiedGit development checkout:", result.stdout)
@@ -744,8 +753,8 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
             )
             self.assertNotEqual(result.returncode, 0, arguments)
         result = subprocess.run(
-            [BASH, str(ROOT / "install.sh"), "--tools", "rustifiedgit", "--download-only"],
-            capture_output=True, text=True,
+            [BASH, str(ROOT / "install.sh"), "--download-only"],
+            env=runtime_environment, capture_output=True, text=True,
         )
         if os.name == "nt":
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -28,17 +28,19 @@ Generated files go to the sibling `output` folder by default.
 
 ```powershell
 # Native x64 Windows PowerShell 5.1 or newer:
-& C:\path\personal-tools\installer\install.ps1 -Interactive
+& C:\path\personal-tools\installer\install.ps1
 ```
 
 ```bash
 # Linux/macOS:
-bash /path/personal-tools/installer/install.sh --tools bash,yazi,fzf,copilot
+bash /path/personal-tools/installer/install.sh
 source /path/personal-tools/output/activate.sh
 ```
 
-On Windows, `-Interactive` is the only supported installation mode. Choose
+The interactive menu opens automatically on Windows, Linux and macOS. Choose
 tools in the menu; native-only selections skip the playground's private MSYS2.
+Full installs always use the menu; dry-run previews and download-only bundle
+creation remain noninteractive.
 VS Code is installed under
 `output\bin\vs_code`; launch `Code.exe` directly from that folder. Its
 portable `data` directory contains user settings and extensions, with default
@@ -61,8 +63,6 @@ explicitly registers their CMD launchers on Windows user PATH:
 Selecting Bash, Git, optional Yazi helpers, or RustifiedGit development
 uses MSYS2. Skip omits Bash and Git; selected Yazi, RustifiedGit
 and WezTerm remain installed as native tools.
-The Unix installers still select the full supported set when `--tools` is
-omitted.
 Tool IDs are `bash`, `git`, `yazi`, `fzf`, `btop`, `wezterm`, `rustifiedgit`,
 `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp`. Selecting Copilot
 on Windows also selects its private PowerShell 7 dependency. Windows private
@@ -70,28 +70,30 @@ MSYS2 is provisioned only when Bash, managed Git, `-WithYaziHelpers` or
 `-RustifiedGitDev` is selected. The prebuilt Windows
 Yazi and RustifiedGit releases and the WezTerm ZIP do not require it.
 
-Use `-Interactive -WithYaziHelpers` when you want Yazi's optional MSYS2
+Use `-WithYaziHelpers` when you want Yazi's optional MSYS2
 preview/search dependencies on Windows. This installs the larger helper
 closure, but still does not install the Yazi or RustifiedGit compiler
 toolchains.
 
-Use `-Interactive -PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to
+Use `-PlaygroundRoot D:\my-tools` / `--root "$HOME/my-tools"` to
 choose another output root. `-DryRun` / `--dry-run` previews without creating
-the root. On Windows, select Codex from the tool menu; Unix still supports
-`--only-codex`. Run `.\installer\install.ps1 -Help` for the Windows option
-summary (`-?` shows PowerShell's parameter syntax).
+the root. Select Codex from the tool menu, or use `-OnlyCodex` /
+`--only-codex` to open a menu limited to Codex. Run
+`.\installer\install.ps1 -Help` for the Windows option summary (`-?` shows
+PowerShell's parameter syntax).
 
-On Unix, the `dt-shell` profile reuses the configured d_t MSYS2 read-only:
+On Windows, the `dt-shell` profile reuses the configured d_t MSYS2 read-only
+and opens the interactive tool menu:
 
-```bash
-bash installer/install.sh --profile dt-shell
+```powershell
+.\installer\install.ps1 -Profile dt-shell
 ```
 
-The profile defaults to `yazi,fzf,btop,rustifiedgit,vscode` (override with
-`--tools`) and installs the selected executables under `output` without
-installing packages into d_t. It creates `output/activate-dt.sh` but does
-**not** edit d_t's `.bashrc`; source the generated script manually or add a
-line like this to d_t's `.bashrc`:
+The menu starts with `yazi,fzf,btop,rustifiedgit,vscode` preselected and lets
+you change the selection. The profile installs selected executables under
+`output` without installing packages into d_t. It creates
+`output/activate-dt.sh` but does **not** edit d_t's `.bashrc`; source the
+generated script manually or add a line like this to d_t's `.bashrc`:
 
 ```bash
 . /path/to/personal-tools/output/activate-dt.sh
@@ -119,7 +121,7 @@ To also prepare activation scripts and a managed Rust/Cargo development
 environment, run:
 
 ```powershell
-.\installer\install.ps1 -Interactive -RustifiedGitDev
+.\installer\install.ps1 -RustifiedGitDev
 ```
 
 ```bash
@@ -150,11 +152,11 @@ mode cannot be combined with `--download-only` or `--only-codex`.
 For the directory browser and tool menu:
 
 ```powershell
-.\installer\install.ps1 -Interactive
+.\installer\install.ps1
 ```
 
 ```bash
-bash installer/install.sh --interactive
+bash installer/install.sh
 ```
 
 Use arrows and Enter to choose a folder, then Space to toggle tools and Enter
@@ -264,14 +266,14 @@ download-only bundle workflow. On Unix, prepare the selected platform's
 archives on an approved connected machine:
 
 ```bash
-bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --tools bash,fzf --download-only
+bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --download-only
 ```
 
 Transfer the bundle's `cache` directory and the matching installer/locks. From
 the desired destination, install without network access:
 
 ```bash
-bash /path/personal-tools/installer/install.sh --root /path/target --tools bash,fzf --package-dir /path/bundle/cache --offline
+bash /path/personal-tools/installer/install.sh --root /path/target --package-dir /path/bundle/cache --offline
 ```
 
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
