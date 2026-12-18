@@ -145,18 +145,24 @@ function Get-PDYaziAvailableOpeners {
         [void]$available.Add('fzf_search')
     }
 
+    $gitPaths = @((Join-Path $binDirectory 'git\git.cmd'))
+    if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+        $gitPaths += Join-Path $DevToolsRoot 'bin\PortableGit\cmd\git.exe'
+    }
+    $gitAvailable = Test-PDYaziExecutableAvailable -CommandNames @('git.exe', 'git') -Paths $gitPaths
+    if ($gitAvailable) {
+        [void]$available.Add('git_difftool')
+        [void]$available.Add('git_difftool_staged')
+    }
+
     $rustifiedGit = Test-PDYaziExecutableAvailable -CommandNames @('rustifiedgit.cmd', 'rustifiedgit') `
         -Paths @((Join-Path $binDirectory 'rustifiedgit\rustifiedgit.cmd'))
     if ($rustifiedGit) {
         [void]$available.Add('rsgit')
         [void]$available.Add('rsgit_dir')
         $historyScript = Join-Path $configYazi 'scripts\open-rsgit-file-history.ps1'
-        $gitPaths = @((Join-Path $binDirectory 'git\git.cmd'))
-        if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
-            $gitPaths += Join-Path $DevToolsRoot 'bin\PortableGit\cmd\git.exe'
-        }
         if ((Test-Path -LiteralPath $historyScript -PathType Leaf) -and
-            (Test-PDYaziExecutableAvailable -CommandNames @('git.exe', 'git') -Paths $gitPaths)) {
+            $gitAvailable) {
             [void]$available.Add('rsgit-fh')
         }
     }
@@ -202,7 +208,7 @@ function Get-PDYaziFilteredConfig {
         'edit', 'notepadpp', 'notepadpp_dir', 'explorer', 'vscode', 'compare_selected',
         'hexview', 'wireshark', 'hxd', 'renesas_flash_programmer', 'jflash',
         'arxml_visualizer', 'fzf_search', 'rsgit', 'rsgit_dir', 'rsgit-fh',
-        'copilot', 'brave_pdf', 'psexe'
+        'git_difftool', 'git_difftool_staged', 'copilot', 'brave_pdf', 'psexe'
     )) {
         [void]$managedOpeners.Add($name)
     }

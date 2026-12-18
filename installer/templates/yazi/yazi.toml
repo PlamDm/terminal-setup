@@ -71,6 +71,12 @@ rsgit_dir = [
 rsgit-fh = [
   { run = 'rsgit-fh-yazi.cmd "%s1"', block = true, desc = "rsgit-fh", for = "windows" },
 ]
+git_difftool = [
+  { run = 'git difftool --no-prompt -- "%s1"', block = true, desc = "Git diff (unstaged)", for = "windows" },
+]
+git_difftool_staged = [
+  { run = 'git difftool --cached --no-prompt -- "%s1"', block = true, desc = "Git diff (staged)", for = "windows" },
+]
 copilot = [
   { run = 'copilot-yazi.cmd __YAZI_CWD__ %d', block = true, desc = "Copilot", for = "windows" },
 ]
@@ -83,20 +89,20 @@ psexe = [
 
 [open]
 prepend_rules = [
-  { url = "*.{ps1,PS1}", use = [ "psexe", "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
-  { url = "*.{pdf,PDF}", use = [ "brave_pdf", "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
-  { url = "*.{pcap,pcapng,cap,blf}", use = [ "wireshark", "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "arxml_visualizer", "open", "play", "extract" ] },
+  { url = "*.{ps1,PS1}", use = [ "psexe", "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
+  { url = "*.{pdf,PDF}", use = [ "brave_pdf", "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
+  { url = "*.{pcap,pcapng,cap,blf}", use = [ "wireshark", "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "arxml_visualizer", "open", "play", "extract" ] },
   { mime = "folder/*", use = [ "explorer", "vscode", "compare_selected", "fzf_search", "notepadpp_dir", "reveal", "hexview", "wireshark", "hxd", "renesas_flash_programmer", "jflash", "arxml_visualizer", "rsgit_dir", "rsgit-fh", "copilot", "open", "play", "extract" ] },
-  { url = "*.{arxml,ARXML}", use = [ "notepadpp", "arxml_visualizer", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "open", "play", "extract" ] },
-  { mime = "text/*", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
-  { mime = "application/{json,ndjson,javascript,wine-extension-ini}", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
-  { mime = "inode/empty", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
-  { mime = "image/*", use = [ "open", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "notepadpp", "vscode", "explorer", "wireshark", "arxml_visualizer", "play", "extract" ] },
-  { mime = "{audio,video}/*", use = [ "play", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "open", "notepadpp", "vscode", "explorer", "wireshark", "arxml_visualizer", "extract" ] },
-  { mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", use = [ "extract", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "open", "play", "notepadpp", "vscode", "explorer", "wireshark", "arxml_visualizer" ] },
+  { url = "*.{arxml,ARXML}", use = [ "notepadpp", "arxml_visualizer", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "open", "play", "extract" ] },
+  { mime = "text/*", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
+  { mime = "application/{json,ndjson,javascript,wine-extension-ini}", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
+  { mime = "inode/empty", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
+  { mime = "image/*", use = [ "open", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "notepadpp", "vscode", "explorer", "wireshark", "arxml_visualizer", "play", "extract" ] },
+  { mime = "{audio,video}/*", use = [ "play", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "open", "notepadpp", "vscode", "explorer", "wireshark", "arxml_visualizer", "extract" ] },
+  { mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", use = [ "extract", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "open", "play", "notepadpp", "vscode", "explorer", "wireshark", "arxml_visualizer" ] },
 ]
 append_rules = [
-  { url = "*", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
+  { url = "*", use = [ "notepadpp", "vscode", "reveal", "compare_selected", "hexview", "hxd", "renesas_flash_programmer", "jflash", "fzf_search", "rsgit", "rsgit-fh", "git_difftool", "git_difftool_staged", "copilot", "explorer", "wireshark", "arxml_visualizer", "open", "play", "extract" ] },
 ]
 # END terminal-setup managed openers
 
