@@ -356,3 +356,75 @@ desc = "Copy Bash path"
     [IO.File]::WriteAllText($KeymapPath, $content, [Text.UTF8Encoding]::new($false))
     return $true
 }
+
+function Ensure-PDYaziGitPluginConfiguration {
+    param([Parameter(Mandatory)][string] $ConfigDirectory)
+    $fetchersPath = Join-Path $ConfigDirectory 'yazi.toml'
+    $initPath = Join-Path $ConfigDirectory 'init.lua'
+    foreach ($path in @($fetchersPath, $initPath)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "The Yazi Git plugin configuration file was not found: $path"
+        }
+    }
+
+    $fetcherBlock = @'
+# BEGIN terminal-setup managed git fetchers
+[[plugin.prepend_fetchers]]
+url = "*"
+run = "git"
+group = "git"
+
+[[plugin.prepend_fetchers]]
+url = "*/"
+run = "git"
+group = "git"
+# END terminal-setup managed git fetchers
+'@
+    $content = [IO.File]::ReadAllText($fetchersPath)
+    $newline = if ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $fetcherBlock = [regex]::Replace($fetcherBlock, "`r?`n", $newline)
+    $fetcherPattern = '(?ms)^# BEGIN terminal-setup managed git fetchers\r?\n.*?^# END terminal-setup managed git fetchers\r?\n?'
+    $managedFetchers = [regex]::Match($content, $fetcherPattern)
+    if ($managedFetchers.Success) {
+        $updated = $content.Substring(0, $managedFetchers.Index) + $fetcherBlock + $newline +
+            $content.Substring($managedFetchers.Index + $managedFetchers.Length)
+    } elseif ($content -notmatch '(?m)^\s*run\s*=\s*["'']git["'']\s*$') {
+        if (-not $content.EndsWith("`n") -and -not $content.EndsWith("`r")) { $content += $newline }
+        $updated = $content + $newline + $fetcherBlock + $newline
+    } else {
+        $updated = $content
+    }
+    $fetchersChanged = $updated -cne $content
+    if ($fetchersChanged) {
+        [IO.File]::WriteAllText($fetchersPath, $updated, [Text.UTF8Encoding]::new($false))
+    }
+
+    $initContent = [IO.File]::ReadAllText($initPath)
+    $initBlock = @'
+-- BEGIN terminal-setup managed git plugin
+require("git"):setup {
+  order = 1500,
+}
+-- END terminal-setup managed git plugin
+'@
+    $initNewline = if ($initContent.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $initBlock = [regex]::Replace($initBlock, "`r?`n", $initNewline)
+    $initPattern = '(?ms)^-- BEGIN terminal-setup managed git plugin\r?\n.*?^-- END terminal-setup managed git plugin\r?\n?'
+    $managedInit = [regex]::Match($initContent, $initPattern)
+    if ($managedInit.Success) {
+        $updatedInit = $initContent.Substring(0, $managedInit.Index) + $initBlock + $initNewline +
+            $initContent.Substring($managedInit.Index + $managedInit.Length)
+    } elseif ($initContent -notmatch 'require\(["'']git["'']\)') {
+        if (-not $initContent.EndsWith("`n") -and -not $initContent.EndsWith("`r")) {
+            $initContent += $initNewline
+        }
+        $updatedInit = $initContent + $initNewline + $initBlock + $initNewline
+    } else {
+        $updatedInit = $initContent
+    }
+    $initChanged = $updatedInit -cne $initContent
+    if ($initChanged) {
+        [IO.File]::WriteAllText($initPath, $updatedInit, [Text.UTF8Encoding]::new($false))
+    }
+    return ($fetchersChanged -or $initChanged)
+}
