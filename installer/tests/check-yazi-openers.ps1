@@ -6,6 +6,8 @@ $source = [IO.File]::ReadAllText((Join-Path $repository 'yazi\yazi.toml'))
 $template = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\yazi.toml'))
 $initSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\init.lua'))
 $initTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\init.lua'))
+$themeSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\theme.toml'))
+$themeTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\theme.toml'))
 $installerShell = [IO.File]::ReadAllText((Join-Path $repository 'install.sh'))
 $environment = [IO.File]::ReadAllText((Join-Path $repository 'lib\environment.sh'))
 $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
@@ -92,6 +94,7 @@ foreach ($config in @($source, $template)) {
 }
 if ($source -cne $template) { throw 'The Yazi source and template configurations differ.' }
 if ($initSource -cne $initTemplate) { throw 'The Yazi source and template initializers differ.' }
+if ($themeSource -cne $themeTemplate) { throw 'The Yazi source and template themes differ.' }
 foreach ($required in @(
     'url = "*"',
     'url = "*/"',
@@ -103,12 +106,16 @@ foreach ($required in @(
 foreach ($required in @('require("git"):setup {', 'order = 1500')) {
     if (-not $initSource.Contains($required)) { throw "The Yazi Git plugin setup is missing: $required" }
 }
-if (-not $installerShell.Contains('for pd_config in init.lua keymap.toml yazi.toml')) {
-    throw 'The Unix installer does not seed the Yazi initializer.'
+foreach ($required in @('unstaged_sign = "M"', 'staged_sign = "M"', 'deleted_sign = "D"')) {
+    if (-not $themeSource.Contains($required)) { throw "The Yazi Git status sign is missing: $required" }
+}
+if (-not $installerShell.Contains('for pd_config in init.lua keymap.toml theme.toml yazi.toml')) {
+    throw 'The Unix installer does not seed the Yazi initializer and theme.'
 }
 $installerWindows = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
-if (-not $installerWindows.Contains("Source = 'yazi\init.lua'; Relative = 'yazi\init.lua'")) {
-    throw 'The Windows installer does not seed the Yazi initializer.'
+if (-not $installerWindows.Contains("Source = 'yazi\init.lua'; Relative = 'yazi\init.lua'") -or
+    -not $installerWindows.Contains("Source = 'yazi\theme.toml'; Relative = 'yazi\theme.toml'")) {
+    throw 'The Windows installer does not seed the Yazi initializer and theme.'
 }
 $keymapSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\keymap.toml'))
 $keymapTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\keymap.toml'))

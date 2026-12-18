@@ -282,6 +282,7 @@ function Copy-PDWindowsNativeConfiguration {
     foreach ($item in @(
         [pscustomobject]@{ Source = 'wezterm.lua'; Relative = 'wezterm\wezterm.lua' },
         [pscustomobject]@{ Source = 'yazi\init.lua'; Relative = 'yazi\init.lua' },
+        [pscustomobject]@{ Source = 'yazi\theme.toml'; Relative = 'yazi\theme.toml' },
         [pscustomobject]@{ Source = 'yazi\yazi.toml'; Relative = 'yazi\yazi.toml' },
         [pscustomobject]@{ Source = 'yazi\keymap.toml'; Relative = 'yazi\keymap.toml' }
     )) {

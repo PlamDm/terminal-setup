@@ -1,0 +1,12 @@
+# BEGIN terminal-setup managed git signs
+[git]
+unknown_sign = ""
+ignored_sign = "!"
+untracked_sign = "?"
+unstaged_sign = "M"
+staged_sign = "M"
+added_sign = "A"
+deleted_sign = "D"
+updated_sign = "U"
+clean_sign = ""
+# END terminal-setup managed git signs

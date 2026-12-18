@@ -565,7 +565,7 @@ if pd_selected yazi; then
       esac
     fi
   done
-  for pd_config in init.lua keymap.toml yazi.toml; do
+  for pd_config in init.lua keymap.toml theme.toml yazi.toml; do
     if [ ! -e "$PD_ROOT/config/yazi/$pd_config" ]; then cp "$PD_DIR/yazi/$pd_config" "$PD_ROOT/config/yazi/$pd_config"; fi
   done
   pd_yazi_history_script="$PD_ROOT/config/yazi/scripts/open-rsgit-file-history.ps1"
