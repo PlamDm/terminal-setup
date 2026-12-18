@@ -78,7 +78,7 @@ brave_pdf = [
   { run = '"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe" --single-argument "%s1"', orphan = true, desc = "BravePDF", for = "windows" },
 ]
 psexe = [
-  { run = 'wezterm.cmd cli spawn --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"', block = true, desc = "psexe", for = "windows" },
+  { run = 'wezterm.cmd cli spawn --pane-id "%WEZTERM_PANE%" --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"', block = true, desc = "psexe", for = "windows" },
 ]
 
 [open]

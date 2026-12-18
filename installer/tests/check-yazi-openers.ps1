@@ -42,7 +42,7 @@ foreach ($config in @($source, $template)) {
         'brave_pdf',
         'run = ''"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe" --single-argument "%s1"'', orphan = true, desc = "BravePDF", for = "windows"',
         'psexe',
-        'wezterm.cmd cli spawn --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
+        'wezterm.cmd cli spawn --pane-id "%WEZTERM_PANE%" --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
         'url = "*.{ps1,PS1}"',
         '{ url = "*.{ps1,PS1}", use = [ "psexe",',
         'mime = "folder/*"',

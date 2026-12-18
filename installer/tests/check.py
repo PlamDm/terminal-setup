@@ -1956,7 +1956,7 @@ yazi || exit
             yazi_config = (config / "yazi.toml").read_text()
             self.assertIn('url = "*.{ps1,PS1}", use = [ "psexe",', yazi_config)
             self.assertIn(
-                'wezterm.cmd cli spawn --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
+                'wezterm.cmd cli spawn --pane-id "%WEZTERM_PANE%" --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
                 yazi_config,
             )
             self.assertIn("open_offset = [0, 1, 80, 24]", yazi_config)
