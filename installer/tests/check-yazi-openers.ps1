@@ -35,6 +35,10 @@ foreach ($config in @($source, $template)) {
         'rsgit-fh',
         'rsgit-fh = [',
         'run = ''rsgit-fh-yazi.cmd "%s1"''',
+        'git_difftool = [',
+        'run = ''git difftool --no-prompt -- "%s1"'', block = true, desc = "Git diff (unstaged)", for = "windows"',
+        'git_difftool_staged = [',
+        'run = ''git difftool --cached --no-prompt -- "%s1"'', block = true, desc = "Git diff (staged)", for = "windows"',
         'run = ''notepadpp-yazi.cmd %s'', orphan = true, desc = "Notepad++", for = "windows"',
         'run = ''notepad++.cmd'', orphan = true, desc = "Notepad++", for = "windows"',
         'run = ''copilot-yazi.cmd __YAZI_CWD__ %d'', block = true, desc = "Copilot", for = "windows"',
@@ -73,6 +77,8 @@ foreach ($config in @($source, $template)) {
         -not $folderRule.Contains('"rsgit_dir"') -or
         -not $folderRule.Contains('"notepadpp_dir"') -or
         -not $folderRule.Contains('"rsgit-fh"') -or
+        $folderRule.Contains('"git_difftool"') -or
+        $folderRule.Contains('"git_difftool_staged"') -or
         $folderRule.Contains('"rsgit"')) {
         throw 'The Yazi folder rule must use the selected-directory RustifiedGit opener.'
     }
@@ -89,6 +95,10 @@ foreach ($config in @($source, $template)) {
         }
         if (-not $rule.Contains('mime = "folder/*"') -and -not $rule.Contains('"rsgit"')) {
             throw "The file-based RustifiedGit opener is missing from an open rule: $rule"
+        }
+        if (-not $rule.Contains('mime = "folder/*"') -and
+            (-not $rule.Contains('"git_difftool"') -or -not $rule.Contains('"git_difftool_staged"'))) {
+            throw "The Git difftool openers are missing from a file open rule: $rule"
         }
     }
     if ($config.Contains('gitui')) { throw 'GitUI should not be listed in the Yazi menu.' }
@@ -205,7 +215,8 @@ foreach ($line in $filteredConfig -split "`r?`n" | Where-Object { $_ -match '\bu
 foreach ($unavailable in @(
     'edit', 'notepadpp', 'notepadpp_dir', 'compare_selected', 'hexview', 'wireshark',
     'hxd', 'renesas_flash_programmer', 'jflash', 'arxml_visualizer', 'fzf_search',
-    'rsgit', 'rsgit_dir', 'rsgit-fh', 'copilot', 'brave_pdf', 'psexe'
+    'rsgit', 'rsgit_dir', 'rsgit-fh', 'git_difftool', 'git_difftool_staged',
+    'copilot', 'brave_pdf', 'psexe'
 )) {
     if ($filteredConfig -match "(?m)^\s*$([regex]::Escape($unavailable))\s*=\s*\[" -or
         $filteredConfig.Contains('"' + $unavailable + '"')) {
@@ -496,14 +507,17 @@ try {
         'open', 'play', 'extract', 'reveal', 'edit', 'notepadpp', 'notepadpp_dir',
         'explorer', 'vscode', 'compare_selected', 'hexview', 'wireshark', 'hxd',
         'renesas_flash_programmer', 'jflash', 'arxml_visualizer', 'fzf_search',
-        'rsgit', 'rsgit_dir', 'rsgit-fh', 'copilot', 'brave_pdf', 'psexe'
+        'rsgit', 'rsgit_dir', 'rsgit-fh', 'git_difftool', 'git_difftool_staged',
+        'copilot', 'brave_pdf', 'psexe'
     )
     [void](Update-PDYaziOpenersConfig -ConfigPath $yaziConfigFixture `
         -TemplatePath (Join-Path $repository 'templates\yazi\yazi.toml') `
         -AvailableOpeners $allOpeners)
     $restoredFixture = [IO.File]::ReadAllText($yaziConfigFixture)
     if (-not $restoredFixture.Contains('notepadpp = [') -or
-        -not $restoredFixture.Contains('rsgit-fh = [')) {
+        -not $restoredFixture.Contains('rsgit-fh = [') -or
+        -not $restoredFixture.Contains('git_difftool = [') -or
+        -not $restoredFixture.Contains('git_difftool_staged = [')) {
         throw 'The Yazi installer did not restore openers when their tools became available.'
     }
     $customSuffix = "# Preserved user config`n"
@@ -628,10 +642,38 @@ try {
         (Join-Path $notepadScriptDirectory 'run-copilot.ps1')
     )
     $availableOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
-    foreach ($availableOpener in @('edit', 'notepadpp', 'notepadpp_dir', 'vscode')) {
+    foreach ($availableOpener in @(
+        'edit', 'notepadpp', 'notepadpp_dir', 'vscode', 'git_difftool', 'git_difftool_staged'
+    )) {
         if ($availableOpener -notin $availableOpeners) {
             throw "An installed external opener was not detected: $availableOpener"
         }
+    }
+    $rustifiedGitLauncherPath = Join-Path $rustifiedGitLauncherDirectory 'rustifiedgit.cmd'
+    $disabledRustifiedGitLauncherPath = $rustifiedGitLauncherPath + '.test-disabled'
+    Move-Item -LiteralPath $rustifiedGitLauncherPath -Destination $disabledRustifiedGitLauncherPath
+    try {
+        $gitOnlyOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    } finally {
+        Move-Item -LiteralPath $disabledRustifiedGitLauncherPath -Destination $rustifiedGitLauncherPath
+    }
+    if ('git_difftool' -notin $gitOnlyOpeners -or
+        'git_difftool_staged' -notin $gitOnlyOpeners -or
+        'rsgit' -in $gitOnlyOpeners -or
+        'rsgit_dir' -in $gitOnlyOpeners -or
+        'rsgit-fh' -in $gitOnlyOpeners) {
+        throw 'Git difftool availability must not depend on RustifiedGit.'
+    }
+    $gitLauncherPath = Join-Path $gitLauncherDirectory 'git.cmd'
+    $disabledGitLauncherPath = $gitLauncherPath + '.test-disabled'
+    Move-Item -LiteralPath $gitLauncherPath -Destination $disabledGitLauncherPath
+    try {
+        $noGitOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    } finally {
+        Move-Item -LiteralPath $disabledGitLauncherPath -Destination $gitLauncherPath
+    }
+    if ('git_difftool' -in $noGitOpeners -or 'git_difftool_staged' -in $noGitOpeners) {
+        throw 'The Git difftool openers were advertised without Git.'
     }
     if ('fzf_search' -in $availableOpeners) {
         throw 'The Yazi fzf opener was advertised without its plugin.'
