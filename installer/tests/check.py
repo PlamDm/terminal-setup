@@ -1964,6 +1964,7 @@ yazi || exit
             for relative in (
                 "scripts/open-copilot-tab.ps1",
                 "scripts/open-psexe-tab.ps1",
+                "scripts/run-psexe.ps1",
                 "scripts/run-copilot.ps1",
                 "plugins/compare-menu.yazi/main.lua",
             ):

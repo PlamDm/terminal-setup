@@ -260,6 +260,7 @@ if (-not $copilotRunner.Contains("'bin\copilot\copilot.cmd'")) {
 foreach ($required in @(
     'templates\yazi\scripts\open-copilot-tab.ps1',
     'templates\yazi\scripts\open-psexe-tab.ps1',
+    'templates\yazi\scripts\run-psexe.ps1',
     'templates\yazi\scripts\open-notepadpp.ps1',
     'templates\yazi\scripts\open-rsgit-file-history.ps1',
     'templates\yazi\scripts\rsgit-warm-commit-graph.ps1',
@@ -321,7 +322,7 @@ if (-not $installerShell.Contains($installScript)) {
 if (-not $installerShell.Contains('rsgit-warm-commit-graph.ps1')) {
     throw 'The installer does not copy the background commit-graph worker into the managed tools bin.'
 }
-foreach ($required in @('open-copilot-tab.ps1', 'open-psexe-tab.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi', 'fzf.yazi')) {
+foreach ($required in @('open-copilot-tab.ps1', 'open-psexe-tab.ps1', 'run-psexe.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi', 'fzf.yazi')) {
     if (-not $installerShell.Contains($required)) {
         throw "The Bash installer does not seed a Yazi dependency: $required"
     }
@@ -368,6 +369,7 @@ $commitGraphChainPath = Join-Path $testRoot 'objects\info\commit-graphs\commit-g
 $warmupMarker = Join-Path $testRoot 'warmup-launched.txt'
 $environmentNames = @(
     'PD_PLAYGROUND_ROOT',
+    'YAZI_CONFIG_HOME',
     'PATH',
     'WEZTERM_PANE',
     'MINTTY_PID',
@@ -613,6 +615,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $testBin 'code.cmd'), $vscodeStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $fzfLauncherDirectory 'fzf.cmd'), '@echo off', [Text.Encoding]::ASCII)
     $env:PD_PLAYGROUND_ROOT = $testRoot
+    $env:YAZI_CONFIG_HOME = Join-Path $testRoot 'config\yazi'
     $env:WEZTERM_PANE = '4242'
     $env:YAZI_TEST_GIT_ARGS = $gitArgumentsFile
     $env:YAZI_TEST_RUSTIFIEDGIT_ARGS = $rustifiedGitArgumentsFile
@@ -643,6 +646,10 @@ try {
     [IO.File]::Copy(
         (Join-Path $repository 'templates\yazi\scripts\open-copilot-tab.ps1'),
         (Join-Path $notepadScriptDirectory 'open-copilot-tab.ps1')
+    )
+    [IO.File]::Copy(
+        (Join-Path $repository 'templates\yazi\scripts\run-psexe.ps1'),
+        (Join-Path $notepadScriptDirectory 'run-psexe.ps1')
     )
     [IO.File]::Copy(
         (Join-Path $repository 'templates\yazi\scripts\run-copilot.ps1'),
@@ -746,6 +753,7 @@ try {
     if (-not $weztermArguments.Contains('--pane-id 4242') -or
         -not $weztermArguments.Contains($yaziWorkingDirectory) -or
         -not $weztermArguments.Contains('-File') -or
+        -not $weztermArguments.Contains('run-psexe.ps1') -or
         -not $weztermArguments.Contains($selectedFile)) {
         throw 'The Yazi PowerShell-tab helper did not pass the pane, working directory, and script path to WezTerm.'
     }

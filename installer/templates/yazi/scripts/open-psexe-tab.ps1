@@ -25,10 +25,18 @@ if ([string]::IsNullOrWhiteSpace($weztermPane)) {
 
 $weztermExecutable = Join-Path $playgroundRoot 'bin\wezterm\wezterm.cmd'
 $powershellLauncher = Join-Path $playgroundRoot 'bin\pwsh\pwsh.cmd'
+$yaziConfig = $env:YAZI_CONFIG_HOME
+if ([string]::IsNullOrWhiteSpace($yaziConfig)) {
+    $yaziConfig = Join-Path $playgroundRoot 'config\yazi'
+}
+$scriptRunner = Join-Path $yaziConfig 'scripts\run-psexe.ps1'
 foreach ($path in @($weztermExecutable, $powershellLauncher)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required launcher was not found: $path"
     }
+}
+if (-not (Test-Path -LiteralPath $scriptRunner -PathType Leaf)) {
+    throw "Required PowerShell runner was not found: $scriptRunner"
 }
 
 function Get-ExternalPath {
@@ -57,6 +65,8 @@ function Get-ExternalPath {
     return $externalEntries -join [string]$separator
 }
 
+$commandLine = '"{0}" -NoLogo -NoExit -File "{1}" "{2}"' -f `
+    $powershellLauncher, $scriptRunner, $scriptItem.FullName
 $spawnArguments = @(
     'cli'
     'spawn'
@@ -68,11 +78,7 @@ $spawnArguments = @(
     'cmd.exe'
     '/d'
     '/c'
-    'pwsh.cmd'
-    '-NoLogo'
-    '-NoExit'
-    '-File'
-    $scriptItem.FullName
+    $commandLine
 )
 $originalPath = $env:PATH
 $terminalExitCode = 1
