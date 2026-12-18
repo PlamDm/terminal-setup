@@ -9,6 +9,7 @@ $initTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\in
 $themeSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\theme.toml'))
 $themeTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\theme.toml'))
 $installerShell = [IO.File]::ReadAllText((Join-Path $repository 'install.sh'))
+$gitSymlinkPatch = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\patches\git-symlink-status.patch'))
 $yaziOpeners = [IO.File]::ReadAllText((Join-Path $repository 'lib\yazi-openers.ps1'))
 $environment = [IO.File]::ReadAllText((Join-Path $repository 'lib\environment.sh'))
 $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
@@ -352,6 +353,13 @@ if (-not $installer.Contains('Ensure-PDYaziGitPlugin -ConfigDirectory') -or
     -not $installerShell.Contains('cannot be installed in offline mode')) {
     throw 'The Windows and Unix installers do not install the Yazi Git plugin.'
 }
+if (-not $installer.Contains('Ensure-PDYaziGitSymlinkSupport -ConfigDirectory') -or
+    -not $yaziOpeners.Contains('Ensure-PDYaziGitSymlinkSupport') -or
+    -not $installerShell.Contains('pd_patch_yazi_git_plugin') -or
+    -not $gitSymlinkPatch.Contains('--show-prefix') -or
+    -not $gitSymlinkPatch.Contains('file.url:strip_prefix(cwd)')) {
+    throw 'The Yazi installers do not apply the symlink-aware Git status patch.'
+}
 foreach ($required in @('PD_YAZI_GIT_FETCHERS', 'PD_YAZI_GIT_INIT')) {
     if (-not $installerShell.Contains($required)) {
         throw "The Bash installer does not integrate the Yazi Git plugin: $required"
@@ -451,6 +459,32 @@ exit /b 0
     if (Ensure-PDYaziGitPlugin -ConfigDirectory $gitPluginConfigDirectory `
         -YaExecutable $fakeYa -CacheDirectory $testYaziCache -StateDirectory $testYaziState -Offline) {
         throw 'An already installed Yazi Git plugin was not preserved.'
+    }
+    $gitPatchFixtureDirectory = Join-Path $testRoot 'git-patch-fixture'
+    $gitPatchPluginDirectory = Join-Path $gitPatchFixtureDirectory 'plugins\git.yazi'
+    [IO.Directory]::CreateDirectory($gitPatchPluginDirectory) | Out-Null
+    $gitPatchMain = Join-Path $gitPatchPluginDirectory 'main.lua'
+    $gitPatchMarker = '-- BEGIN terminal-setup symlink-aware Git status'
+    [IO.File]::WriteAllText($gitPatchMain, $gitPatchMarker)
+    if (Ensure-PDYaziGitSymlinkSupport -ConfigDirectory $gitPatchFixtureDirectory `
+        -TemporaryDirectory (Join-Path $testRoot 'git-patch-tmp')) {
+        throw 'The Yazi symlink-status patch unexpectedly modified an already marked plugin.'
+    }
+    if ([IO.File]::ReadAllText($gitPatchMain) -cne $gitPatchMarker) {
+        throw 'The Yazi symlink-status patch did not preserve an already marked plugin.'
+    }
+    [IO.File]::WriteAllText($gitPatchMain, 'return {}')
+    if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) {
+        $gitPatchMismatchFailed = $false
+        try {
+            [void](Ensure-PDYaziGitSymlinkSupport -ConfigDirectory $gitPatchFixtureDirectory `
+                -TemporaryDirectory (Join-Path $testRoot 'git-patch-tmp'))
+        } catch {
+            $gitPatchMismatchFailed = $true
+        }
+        if (-not $gitPatchMismatchFailed -or [IO.File]::ReadAllText($gitPatchMain) -cne 'return {}') {
+            throw 'The Yazi symlink-status patch did not refuse a mismatched plugin without overwriting it.'
+        }
     }
     $offlineGitPluginConfig = Join-Path $testRoot 'offline-git-plugin-config'
     [IO.Directory]::CreateDirectory($offlineGitPluginConfig) | Out-Null

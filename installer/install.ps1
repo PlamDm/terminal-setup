@@ -1224,6 +1224,16 @@ function Update-PDYaziMenu {
     [void](Ensure-PDYaziGitPlugin -ConfigDirectory $configYazi -YaExecutable $env:PD_YA_EXE `
         -CacheDirectory (Join-Path $PlaygroundRoot 'cache\yazi') `
         -StateDirectory (Join-Path $PlaygroundRoot 'state\yazi') -Offline:$Offline)
+    $gitExecutables = @(
+        (Join-Path $PlaygroundRoot 'bin\git\git.cmd'),
+        (Join-Path $msysRoot 'usr\bin\git.exe'),
+        (Join-Path $launcherMsysRoot 'usr\bin\git.exe')
+    )
+    if (-not [string]::IsNullOrWhiteSpace($DevToolsRoot)) {
+        $gitExecutables += Join-Path $DevToolsRoot 'bin\PortableGit\cmd\git.exe'
+    }
+    [void](Ensure-PDYaziGitSymlinkSupport -ConfigDirectory $configYazi `
+        -TemporaryDirectory (Join-Path $PlaygroundRoot 'tmp') -GitExecutables $gitExecutables)
     [void](Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $configYazi)
     [void](Ensure-PDYaziWhatchangedPluginConfiguration -ConfigDirectory $configYazi)
     Write-Host '[playground] Updated the Yazi Enter menu for the installed tools.'

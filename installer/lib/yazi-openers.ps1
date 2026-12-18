@@ -485,6 +485,89 @@ function Ensure-PDYaziGitPlugin {
     return $true
 }
 
+function Ensure-PDYaziGitSymlinkSupport {
+    param(
+        [Parameter(Mandatory)][string] $ConfigDirectory,
+        [Parameter(Mandatory)][string] $TemporaryDirectory,
+        [string[]] $GitExecutables = @()
+    )
+    $pluginMain = Join-Path $ConfigDirectory 'plugins\git.yazi\main.lua'
+    if (-not (Test-Path -LiteralPath $pluginMain -PathType Leaf)) {
+        throw "The Yazi Git plugin entry point was not found: $pluginMain"
+    }
+    if ([IO.File]::ReadAllText($pluginMain).Contains('-- BEGIN terminal-setup symlink-aware Git status')) {
+        return $false
+    }
+
+    $gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    $gitExecutable = if ($gitCommand) { $gitCommand.Source } else { $null }
+    if (-not $gitExecutable) {
+        foreach ($candidate in $GitExecutables) {
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $gitExecutable = $candidate
+                break
+            }
+        }
+    }
+    if (-not $gitExecutable) {
+        Write-Warning 'Skipping the Yazi symlink-status patch because Git is not available during installation.'
+        return $false
+    }
+    $patchFile = Join-Path $PSScriptRoot '..\templates\yazi\patches\git-symlink-status.patch'
+    if (-not (Test-Path -LiteralPath $patchFile -PathType Leaf)) {
+        throw "The Yazi symlink-status patch is missing: $patchFile"
+    }
+
+    [IO.Directory]::CreateDirectory($TemporaryDirectory) | Out-Null
+    $workDirectory = Join-Path $TemporaryDirectory ('yazi-git-patch-' + [Guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($workDirectory) | Out-Null
+    try {
+        Copy-Item -LiteralPath $pluginMain -Destination (Join-Path $workDirectory 'main.lua')
+        & $gitExecutable -C $workDirectory init --quiet
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not initialize the Yazi patch worktree; git exited with code $LASTEXITCODE."
+        }
+        & $gitExecutable -C $workDirectory config core.autocrlf false
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not configure the Yazi patch worktree; git exited with code $LASTEXITCODE."
+        }
+        & $gitExecutable -C $workDirectory add -- main.lua
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not prepare the Yazi plugin for patching; git exited with code $LASTEXITCODE."
+        }
+        $applyCheckOutput = @(& $gitExecutable -C $workDirectory apply --check $patchFile 2>&1)
+        $applyCheckExitCode = $LASTEXITCODE
+        if ($applyCheckExitCode -ne 0) {
+            $details = ($applyCheckOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+            throw "The Yazi symlink-status patch does not match the installed plugin: $pluginMain`n$details"
+        }
+        & $gitExecutable -C $workDirectory apply $patchFile
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not apply the Yazi symlink-status patch; git exited with code $LASTEXITCODE."
+        }
+        $patchedMain = Join-Path $workDirectory 'main.lua'
+        if (-not [IO.File]::ReadAllText($patchedMain).Contains('-- BEGIN terminal-setup symlink-aware Git status')) {
+            throw 'The Yazi symlink-status patch did not add its marker.'
+        }
+
+        $pluginItem = Get-Item -LiteralPath $pluginMain -Force
+        if ($pluginItem.IsReadOnly) {
+            Set-ItemProperty -LiteralPath $pluginMain -Name IsReadOnly -Value $false
+        }
+        try {
+            [IO.File]::Copy($patchedMain, $pluginMain, $true)
+        } finally {
+            if ($pluginItem.IsReadOnly) {
+                Set-ItemProperty -LiteralPath $pluginMain -Name IsReadOnly -Value $true
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $workDirectory -Recurse -Force
+    }
+    return $true
+}
+
 function Ensure-PDYaziWhatchangedPluginConfiguration {
     param([Parameter(Mandatory)][string] $ConfigDirectory)
     $previewersPath = Join-Path $ConfigDirectory 'yazi.toml'

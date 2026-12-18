@@ -582,7 +582,62 @@ if pd_selected yazi; then
     [ -f "$pd_plugin_main" ] ||
       die "The Yazi Git plugin package did not provide its entry point: $pd_plugin_main."
   }
+  pd_patch_yazi_git_plugin() {
+    local pd_plugin_main="$PD_ROOT/config/yazi/plugins/git.yazi/main.lua"
+    local pd_patch_file="$PD_DIR/templates/yazi/patches/git-symlink-status.patch"
+    local pd_patch_directory pd_was_readonly=0
+    [ -f "$pd_plugin_main" ] ||
+      die "The Yazi Git plugin entry point was not found: $pd_plugin_main."
+    grep -Fq -- '-- BEGIN terminal-setup symlink-aware Git status' "$pd_plugin_main" && return 0
+    if [ "$PD_OS" = windows ]; then return 0; fi
+    command -v git >/dev/null 2>&1 ||
+      { log 'Skipping the Yazi symlink-status patch because Git is not available during installation.'; return 0; }
+    [ -f "$pd_patch_file" ] ||
+      die "The Yazi symlink-status patch is missing: $pd_patch_file."
+    pd_patch_directory="$(mktemp -d "$PD_ROOT/tmp/yazi-git-patch.XXXXXX")" ||
+      die 'Could not create a temporary directory for patching the Yazi Git plugin.'
+    cp -- "$pd_plugin_main" "$pd_patch_directory/main.lua" ||
+      { rm -rf -- "$pd_patch_directory"; die 'Could not copy the Yazi Git plugin for patching.'; }
+    if ! git -C "$pd_patch_directory" init --quiet ||
+      ! git -C "$pd_patch_directory" config core.autocrlf false ||
+      ! git -C "$pd_patch_directory" add -- main.lua; then
+      rm -rf -- "$pd_patch_directory"
+      die 'Could not prepare the Yazi Git plugin for patching.'
+    fi
+    if ! git -C "$pd_patch_directory" apply --check "$pd_patch_file"; then
+      rm -rf -- "$pd_patch_directory"
+      die "The Yazi symlink-status patch does not match the installed plugin: $pd_plugin_main."
+    fi
+    if ! git -C "$pd_patch_directory" apply "$pd_patch_file"; then
+      rm -rf -- "$pd_patch_directory"
+      die 'Could not apply the Yazi symlink-status patch.'
+    fi
+    grep -Fq -- '-- BEGIN terminal-setup symlink-aware Git status' "$pd_patch_directory/main.lua" || {
+      rm -rf -- "$pd_patch_directory"
+      die 'The Yazi symlink-status patch did not add its marker.'
+    }
+    if [ ! -w "$pd_plugin_main" ]; then
+      pd_was_readonly=1
+      chmod u+w "$pd_plugin_main" || {
+        rm -rf -- "$pd_patch_directory"
+        die 'Could not temporarily make the Yazi Git plugin writable.'
+      }
+    fi
+    cp -- "$pd_patch_directory/main.lua" "$pd_plugin_main" || {
+      [ "$pd_was_readonly" -eq 0 ] || chmod u-w "$pd_plugin_main"
+      rm -rf -- "$pd_patch_directory"
+      die 'Could not install the patched Yazi Git plugin.'
+    }
+    if [ "$pd_was_readonly" -eq 1 ]; then
+      chmod u-w "$pd_plugin_main" || {
+        rm -rf -- "$pd_patch_directory"
+        die 'Could not restore the Yazi Git plugin read-only permissions.'
+      }
+    fi
+    rm -rf -- "$pd_patch_directory"
+  }
   pd_install_yazi_git_plugin
+  pd_patch_yazi_git_plugin
   if [ "$PD_OS" = windows ] && [ ! -x "$PD_TOOL_BIN/7z.exe" ] && [ ! -x "$PD_TOOL_BIN/7zz.exe" ]; then
     log "Skipping optional Yazi archive preview; 7-Zip is unavailable in this MSYS2 runtime."
   fi
