@@ -86,7 +86,6 @@ foreach ($subdir in @($platforms.Values) + @('noarch')) {
 $groups = [ordered]@{
     bash = @('bash=5.3')
     git = @('git=2.56.1')
-    tmux = @('tmux=3.8_')
     fzf = @('fzf=0.75.0')
     btop = @('btop=1.4.8')
     yazi = @('yazi=26.9.1')

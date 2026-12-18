@@ -1,10 +1,11 @@
 # Personal Tools Installer
 
-A folder-owned launcher and verified package installer for **Bash, Git, tmux,
-Yazi, fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
-**Notepad++ and PowerShell 7 on Windows**. Windows packages favor portable
-binaries and skip Yazi's large optional MSYS2 helper packages; WezTerm is
-opt-in in the interactive menu. VS Code is installed directly under
+A folder-owned launcher and verified package installer for **Bash, Git, Yazi,
+fzf, btop, WezTerm, RustifiedGit, Codex, Copilot and VS Code**, plus
+**Notepad++ on Windows**. The Windows Copilot CLI uses a private PowerShell 7
+runtime. Windows packages favor portable binaries and skip Yazi's large
+optional MSYS2 helper packages; WezTerm is opt-in in the interactive menu.
+VS Code is installed directly under
 `output\bin\vs_code` in portable mode; its user data and extensions stay beside
 it, and it is not registered on PATH or in environment variables. Its default user extensions
 are Task Explorer and clangd. WezTerm includes a private JetBrainsMono Nerd Font.
@@ -32,7 +33,7 @@ Generated files go to the sibling `output` folder by default.
 
 ```bash
 # Linux/macOS:
-bash /path/personal-tools/installer/install.sh --tools bash,tmux,yazi,fzf,copilot
+bash /path/personal-tools/installer/install.sh --tools bash,yazi,fzf,copilot
 source /path/personal-tools/output/activate.sh
 ```
 
@@ -57,16 +58,16 @@ explicitly registers their CMD launchers on Windows user PATH:
 . /path/to/personal-tools/output/activate-native.sh
 ```
 
-Selecting Bash, Git, tmux, optional Yazi helpers, or RustifiedGit development
-uses MSYS2. Skip omits only Bash, Git and tmux; selected Yazi, RustifiedGit
+Selecting Bash, Git, optional Yazi helpers, or RustifiedGit development
+uses MSYS2. Skip omits Bash and Git; selected Yazi, RustifiedGit
 and WezTerm remain installed as native tools.
 The Unix installers still select the full supported set when `--tools` is
 omitted.
-Tool IDs are `bash`, `git`, `tmux`, `yazi`, `fzf`, `btop`, `wezterm`,
-`rustifiedgit`, `codex`, `copilot`, `vscode`, and, on Windows, `notepadpp` and
-`pwsh`. Selecting Copilot on Windows also selects its private PowerShell 7
-dependency. Windows private MSYS2 is provisioned only when Bash, managed Git,
-tmux, `-WithYaziHelpers` or `-RustifiedGitDev` is selected. The prebuilt Windows
+Tool IDs are `bash`, `git`, `yazi`, `fzf`, `btop`, `wezterm`, `rustifiedgit`,
+`codex`, `copilot`, `vscode`, and, on Windows, `notepadpp`. Selecting Copilot
+on Windows also selects its private PowerShell 7 dependency. Windows private
+MSYS2 is provisioned only when Bash, managed Git, `-WithYaziHelpers` or
+`-RustifiedGitDev` is selected. The prebuilt Windows
 Yazi and RustifiedGit releases and the WezTerm ZIP do not require it.
 
 Use `-Interactive -WithYaziHelpers` when you want Yazi's optional MSYS2
@@ -158,7 +159,7 @@ bash installer/install.sh --interactive
 
 Use arrows and Enter to choose a folder, then Space to toggle tools and Enter
 to continue. Skip is the first MSYS2 choice and can also be selected with `S`.
-It omits only Bash, Git and tmux while installing selected native Yazi,
+It omits Bash and Git while installing selected native Yazi,
 RustifiedGit and WezTerm. Status distinguishes managed tools from commands
 available elsewhere. Selecting a tool installs its managed copy; an unrelated
 command on PATH is not a clean-bootstrap dependency.
@@ -263,14 +264,14 @@ download-only bundle workflow. On Unix, prepare the selected platform's
 archives on an approved connected machine:
 
 ```bash
-bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --tools bash,tmux,fzf --download-only
+bash /path/personal-tools/installer/install.sh --root "$HOME/bundle" --tools bash,fzf --download-only
 ```
 
 Transfer the bundle's `cache` directory and the matching installer/locks. From
 the desired destination, install without network access:
 
 ```bash
-bash /path/personal-tools/installer/install.sh --root /path/target --tools bash,tmux,fzf --package-dir /path/bundle/cache --offline
+bash /path/personal-tools/installer/install.sh --root /path/target --tools bash,fzf --package-dir /path/bundle/cache --offline
 ```
 
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
@@ -399,11 +400,10 @@ output\bin\
   pdfinfo\        pdfinfo, pdfinfo.cmd
   pdftoppm\       pdftoppm, pdftoppm.cmd
   pdftotext\      pdftotext, pdftotext.cmd
-  pwsh\           pwsh, pwsh.cmd
+  pwsh\           pwsh, pwsh.cmd (private Copilot runtime on Windows)
   resvg\          resvg, resvg.cmd
   rg\             rg, rg.cmd
   rustifiedgit\   RustifiedGit and history helpers
-  tmux\           tmux, tmux.cmd
   wezterm\        wezterm, wezterm.cmd, wezterm-dt.cmd
   wl-copy\        wl-copy
   wl-paste\       wl-paste
@@ -412,7 +412,7 @@ output\bin\
   zoxide\         zoxide, zoxide.cmd
 ```
 
-Close managed applications and tmux servers before copying or moving the root.
+Close managed applications before copying or moving the root.
 Move the **whole folder**, then source activation from its new location. Native
 launchers discover their root at runtime. Unix activation re-links recorded
 binary prefixes using the already-verified local archives, offline. Keep those
@@ -430,8 +430,8 @@ registration and is outside the default folder-only contract.
 
 ## Existing installations and limitations
 
-Windows installs use private MSYS2 only when Bash, Git, tmux, optional Yazi
-helpers or RustifiedGit development are selected. Native Yazi, RustifiedGit
+Windows installs use private MSYS2 only when Bash, Git, optional Yazi helpers
+or RustifiedGit development are selected. Native Yazi, RustifiedGit
 runtime and WezTerm packages can be installed and sourced into an external
 Bash terminal without private MSYS2. The `dt-shell` profile instead reuses d_t
 MSYS2 in read-only mode. Reuse is **not** a self-contained transferable bundle.

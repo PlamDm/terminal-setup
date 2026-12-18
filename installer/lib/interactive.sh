@@ -47,7 +47,6 @@ pd_tool_command() {
   case "$1" in
     bash) printf 'bash\n' ;;
     git) printf 'git\n' ;;
-    tmux) printf 'tmux\n' ;;
     fzf) printf 'fzf\n' ;;
     yazi) printf 'yazi\n' ;;
     rustifiedgit) printf 'rustifiedgit\n' ;;
@@ -68,7 +67,7 @@ pd_tool_managed() {
     return 0
   fi
   case "$pd_id" in
-    bash|git|tmux|fzf|yazi|btop)
+    bash|git|fzf|yazi|btop)
       [ -x "$PD_BREW/bin/$pd_id" ] && return 0 ;;
     rustifiedgit) [ -x "$PD_INSTALL/rustifiedgit/bin/rustifiedgit" ] && return 0 ;;
     wezterm)

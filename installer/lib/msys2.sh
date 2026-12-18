@@ -1,6 +1,6 @@
 # Shared package requirements for new and existing MSYS2 installations.
 PD_MSYS2_PACKAGES=(
-  bash tmux git
+  bash git
 )
 
 pd_msys2_feature_selected() {
@@ -16,7 +16,6 @@ pd_install_msys2_packages() (
   local pd_packages=("${PD_MSYS2_PACKAGES[@]}")
   if [ "${PD_SELECTION_MODE:-all}" = explicit ]; then
     pd_packages=(bash)
-    if pd_msys2_feature_selected tmux; then pd_packages+=(tmux); fi
     if pd_msys2_feature_selected git || pd_msys2_feature_selected yazi ||
         pd_msys2_feature_selected rustifiedgit; then
       pd_packages+=(git)

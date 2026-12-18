@@ -25,14 +25,6 @@ git	openssl	3.6.5	44fbc526456571a9fb8fa18157f6f269d4d4bd40eef20183a93b9c9296f944
 git	pcre2	10.49	f43b18fac9436fbd6c34e7d37cbf9db5c689beb90488d54326032ceb59e8905a	https://conda.anaconda.org/conda-forge/osx-arm64/pcre2-10.49-he63d830_0.conda
 git	perl	5.44.0	d68a8d9a8f329e46920d7750b495f613e093fa40736d00a227b727f5898804bb	https://conda.anaconda.org/conda-forge/osx-arm64/perl-5.44.0-1_hb001647_perl5.conda
 git	zstd	1.5.7	da867f5092eb0cb746d353694f0098031fd9817a4ce7d5743121209ae0f406ca	https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
-tmux	ca-certificates	2026.10.23	95619b9c1184be7175392eeb0ee7eeb5ccf25d280951f4225f2d62e725790be3	https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.10.23-hbd8a1cb_0.conda
-tmux	libcxx	23.1.5	b4b1fd6107980fed8b4e7ae8b08257b50c0f88b8771a530dc4a561f5d796457b	https://conda.anaconda.org/conda-forge/osx-arm64/libcxx-23.1.5-h55c6f16_0.conda
-tmux	libevent	2.1.13	432495ff85bd3b1cb9eaf565d92eea73f190007d15b940578ca488dbf9413849	https://conda.anaconda.org/conda-forge/osx-arm64/libevent-2.1.13-h4b5715a_0.conda
-tmux	libjemalloc	5.4.0	19fc8a12343b6f0af378fdf4574c444016050eb1a9b4fdb588b86e0e14a14f66	https://conda.anaconda.org/conda-forge/osx-arm64/libjemalloc-5.4.0-h6111c0a_0.conda
-tmux	libutf8proc	2.12.0	440e5fbb6b42f29f2ce0b62834fc21eca85c7aaa0c8bdd79aeb72905e4b07e07	https://conda.anaconda.org/conda-forge/osx-arm64/libutf8proc-2.12.0-habab8cb_0.conda
-tmux	ncurses	6.6	7024a48c8c0d0114ed4ab53c76bf9275d50e91ba7cea367a9aead638d3c29c68	https://conda.anaconda.org/conda-forge/osx-arm64/ncurses-6.6-he64c551_1.conda
-tmux	openssl	3.6.5	44fbc526456571a9fb8fa18157f6f269d4d4bd40eef20183a93b9c9296f94497	https://conda.anaconda.org/conda-forge/osx-arm64/openssl-3.6.5-h55eecbc_0.conda
-tmux	tmux	3.8_	d8c40a9a66271b94065731e5ca56a1e26dab333f57b4442764b69ea78d998548	https://conda.anaconda.org/conda-forge/osx-arm64/tmux-3.8_-hc4b1208_2.conda
 fzf	fzf	0.75.0	ffa167cab88fb0088416b0e8128b64466a1aa02354e313a62a63e5a2c16cdb59	https://conda.anaconda.org/conda-forge/osx-arm64/fzf-0.75.0-h12b57dd_0.conda
 btop	btop	1.4.8	45ab1b90ec1073225f64b3bd41b7ef36e3881a3cb66b30994ae1c350d6309e3e	https://conda.anaconda.org/conda-forge/osx-arm64/btop-1.4.8-he80e296_0.conda
 btop	libcxx	23.1.5	b4b1fd6107980fed8b4e7ae8b08257b50c0f88b8771a530dc4a561f5d796457b	https://conda.anaconda.org/conda-forge/osx-arm64/libcxx-23.1.5-h55c6f16_0.conda

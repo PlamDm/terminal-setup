@@ -624,7 +624,8 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
             catalog[tool] = set(platforms.split(","))
         self.assertIn("notepadpp", catalog)
         self.assertEqual(catalog["notepadpp"], {"windows"})
-        self.assertEqual(catalog["pwsh"], {"windows"})
+        self.assertNotIn("tmux", catalog)
+        self.assertNotIn("pwsh", catalog)
         self.assertEqual(catalog["yazi"], {"macos", "linux", "windows"})
 
         with tempfile.TemporaryDirectory(prefix="pd-interactive-") as directory:
@@ -688,13 +689,25 @@ printf 'PERSONAL_TOOLS_ROOT=%s\n' "${PERSONAL_TOOLS_ROOT-unset}"
                 self.assertFalse((base / "must-not-exist").exists())
                 selected = subprocess.run(
                     [BASH, str(ROOT / "install.sh"), "--dry-run", "--platform", platform,
-                     "--tools", "bash,tmux,yazi,fzf,codex", "--root", shell_path(base / "must-not-exist")],
+                     "--tools", "bash,yazi,fzf,codex", "--root", shell_path(base / "must-not-exist")],
                     env=environment, capture_output=True, text=True,
                 )
                 self.assertEqual(selected.returncode, 0, selected.stderr)
-                self.assertIn("Selected tools: bash,tmux,yazi,fzf,codex", selected.stdout)
+                self.assertIn("Selected tools: bash,yazi,fzf,codex", selected.stdout)
                 self.assertFalse(marker.exists())
                 self.assertFalse((base / "must-not-exist").exists())
+
+            for removed_tool in ("tmux", "pwsh"):
+                with self.subTest(removed_tool=removed_tool):
+                    rejected = subprocess.run(
+                        [BASH, str(ROOT / "install.sh"), "--dry-run", "--platform", "windows",
+                         "--tools", removed_tool, "--root", shell_path(base / "must-not-exist")],
+                        env=environment, capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(f"Unsupported tool selection: {removed_tool} on windows.", rejected.stderr)
+                    self.assertFalse(marker.exists())
+                    self.assertFalse((base / "must-not-exist").exists())
 
     def test_codex_only_preview_skips_other_installs(self):
         result = subprocess.run(

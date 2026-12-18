@@ -59,7 +59,7 @@ pd_conda_validate_lock() {
   while IFS=$'\t' read -r pd_feature pd_name pd_version pd_hash pd_url pd_extra; do
     pd_url="${pd_url%$'\r'}"
     case "$pd_feature" in ''|'#'*) continue ;; esac
-    [[ "$pd_feature" =~ ^(bash|git|tmux|fzf|btop|yazi)(-[a-z0-9]+)?$ ]] ||
+    [[ "$pd_feature" =~ ^(bash|git|fzf|btop|yazi)(-[a-z0-9]+)?$ ]] ||
       die "Invalid locked feature: $pd_feature."
     [[ "$pd_name" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] && [ -n "$pd_version" ] &&
       [[ "$pd_hash" =~ ^[a-f0-9]{64}$ ]] && [ -z "$pd_extra" ] ||
@@ -85,7 +85,7 @@ pd_unix_preflight() {
   PD_CONDA_SUBDIR="$(pd_conda_subdir "$PD_UNIX_PLATFORM")"
   pd_unix_check_host
   pd_conda_validate_lock "$(pd_conda_lock_file)"
-  for pd_feature in bash git tmux fzf btop yazi; do
+  for pd_feature in bash git fzf btop yazi; do
     if pd_selected "$pd_feature"; then
       pd_found="$(awk -F '\t' -v id="$pd_feature" '$1 == id { n++ } END { print n+0 }' "$(pd_conda_lock_file)")"
       [ "$pd_found" -gt 0 ] || die "No reviewed binary package closure for $pd_feature on $PD_UNIX_PLATFORM."
@@ -158,7 +158,7 @@ pd_conda_prepare_explicit() {
 pd_conda_check_commands() {
   local pd_feature="$1" pd_prefix="$2" pd_command pd_commands
   case "$pd_feature" in
-    bash|git|tmux|fzf|btop|yazi) pd_commands="$pd_feature" ;;
+    bash|git|fzf|btop|yazi) pd_commands="$pd_feature" ;;
     yazi-file) pd_commands=file ;; yazi-ffmpeg) pd_commands="ffmpeg ffprobe" ;;
     yazi-7zip) pd_commands=7z
       if [ ! -x "$pd_prefix/bin/7z" ] && [ -x "$pd_prefix/bin/7zz" ]; then ln -s 7zz "$pd_prefix/bin/7z"; fi ;;
@@ -176,7 +176,7 @@ pd_conda_check_commands() {
 
 pd_conda_link_feature() {
   local pd_feature="$1" pd_lock="$2" pd_prefix="$PD_INSTALL/conda/$1" pd_state pd_explicit pd_binary
-  [[ "$pd_feature" =~ ^(bash|git|tmux|fzf|btop|yazi)(-[a-z0-9]+)?$ ]] || die "Unsafe conda feature."
+  [[ "$pd_feature" =~ ^(bash|git|fzf|btop|yazi)(-[a-z0-9]+)?$ ]] || die "Unsafe conda feature."
   pd_state="$PD_ROOT/state/conda/$pd_feature"
   pd_require_managed_path "$pd_prefix"
   pd_require_managed_path "$PD_ROOT/state/conda"

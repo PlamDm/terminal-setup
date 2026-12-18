@@ -88,7 +88,6 @@ Add-VSCodeExtensionArtifact vscode-clangd llvm-vs-code-extensions vscode-clangd 
 [IO.File]::WriteAllLines((Join-Path $output 'artifacts.tsv'), $lines, [Text.Encoding]::ASCII)
 if ($Msys2Root) {
     $groups = @{
-        tmux = @('tmux')
         git = @('git')
         rustifiedgit = @('git', 'mingw-w64-ucrt-x86_64-rust', 'mingw-w64-ucrt-x86_64-gcc', 'mingw-w64-ucrt-x86_64-cmake', 'mingw-w64-ucrt-x86_64-pkgconf')
         yazi = @('git', 'file',
@@ -100,7 +99,7 @@ if ($Msys2Root) {
     $previousPath = $env:PATH
     try {
         $env:PATH = (Join-Path $Msys2Root 'usr\bin') + ';' + (Join-Path $env:SystemRoot 'System32')
-        foreach ($feature in @('tmux', 'git', 'rustifiedgit', 'yazi')) {
+        foreach ($feature in @('git', 'rustifiedgit', 'yazi')) {
             $resolved = & (Join-Path $Msys2Root 'usr\bin\pacman.exe') -Sp --needed --print-format '%n|%v|%f|%h|%l' @($groups[$feature])
             if ($LASTEXITCODE) { throw "Dependency resolution failed for $feature" }
             foreach ($line in $resolved) {
