@@ -126,6 +126,11 @@ function Test-PDRequiredTool {
     return $RustifiedGitDev -and $Id -eq 'git'
 }
 
+function Test-PDHasInitialSelection {
+    param([AllowNull()][string[]] $InitialSelection)
+    return [bool]$InitialSelection
+}
+
 function Test-PDInstallPath {
     param([string] $Path)
     return [bool]($Path -match '^[A-Za-z]:[\\/][A-Za-z0-9._\\/-]+$')
@@ -315,11 +320,12 @@ function Show-PDToolSelectionMenu {
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
         throw 'Interactive tool selection requires a terminal.'
     }
+    $hasInitialSelection = Test-PDHasInitialSelection -InitialSelection $InitialSelection
     $tools = @()
     foreach ($item in (Get-PDInteractiveCatalog -Platform 'windows')) {
         if ($OnlyCodex -and $item.Id -ne 'codex') { continue }
         $status = Get-PDToolStatus -Id $item.Id -PlaygroundRoot $PlaygroundRoot -MsysRoot $MsysRoot
-        $checked = if ($InitialSelection.Count) {
+        $checked = if ($hasInitialSelection) {
             $item.Id -in $InitialSelection
         } else {
             -not ($status.Managed -or $status.Available)

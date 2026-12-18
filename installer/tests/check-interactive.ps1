@@ -31,6 +31,9 @@ Assert (Test-PDInstallPath -Path 'D:\my-tools') 'A valid playground path was rej
 Assert (Test-PDInstallPath -Path 'D:\Users\j.doe\my-tools') 'A path containing periods was rejected.'
 Assert (-not (Test-PDInstallPath -Path 'D:\my tools')) 'A path containing spaces was accepted.'
 Assert (-not (Test-PDInstallPath -Path 'D:\')) 'A drive root was accepted as the playground.'
+Assert (-not (Test-PDHasInitialSelection -InitialSelection $null)) 'A null initial selection was not treated as empty.'
+Assert (-not (Test-PDHasInitialSelection -InitialSelection @())) 'An empty initial selection was not treated as empty.'
+Assert (Test-PDHasInitialSelection -InitialSelection @('yazi')) 'A configured initial selection was treated as empty.'
 
 $powerShellPath = (Get-Process -Id $PID).Path
 $previousErrorActionPreference = $ErrorActionPreference
