@@ -309,6 +309,7 @@ function Show-PDToolSelectionMenu {
         [string] $MsysRoot,
         [bool] $Msys2ReadOnly,
         [switch] $OnlyCodex,
+        [string[]] $InitialSelection = @(),
         [switch] $RustifiedGitDev
     )
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
@@ -318,7 +319,11 @@ function Show-PDToolSelectionMenu {
     foreach ($item in (Get-PDInteractiveCatalog -Platform 'windows')) {
         if ($OnlyCodex -and $item.Id -ne 'codex') { continue }
         $status = Get-PDToolStatus -Id $item.Id -PlaygroundRoot $PlaygroundRoot -MsysRoot $MsysRoot
-        $checked = -not ($status.Managed -or $status.Available)
+        $checked = if ($InitialSelection.Count) {
+            $item.Id -in $InitialSelection
+        } else {
+            -not ($status.Managed -or $status.Available)
+        }
         if ($Msys2ReadOnly -and -not ($status.Managed -or $status.Available)) {
             if ($item.Id -eq 'git') { $checked = $false }
         }

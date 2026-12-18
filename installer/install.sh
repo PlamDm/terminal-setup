@@ -24,7 +24,6 @@ PD_OFFLINE=0
 PD_DOWNLOAD_ONLY=0
 PD_RUSTIFIEDGIT_DEV=0
 PD_PROFILE="${PD_PROFILE:-}"
-PD_TOOLS_EXPLICIT=0
 PD_SELECTION_MODE="${PD_SELECTION_MODE:-all}"
 PD_SELECTED_TOOLS="${PD_SELECTED_TOOLS:-}"
 
@@ -55,8 +54,7 @@ Install terminal tools, Yazi helpers, Copilot CLI, VS Code and portable editors.
 Default output: the repository's output/ folder beside this installer.
 By default, leaves profiles and persistent PATH unchanged. Source env-extra.sh.
 
-  --interactive         Choose install folder and tools in an interactive menu.
-  --tools LIST         Select comma-separated tool IDs without an interactive menu.
+  --interactive         Explicitly request the interactive menu (default for installs).
   --package-dir DIR    Read verified archives from a local offline bundle.
   --offline            Never download; missing or corrupted packages fail explicitly.
   --download-only      Prepare a verified archive bundle without installing tools.
@@ -64,7 +62,7 @@ By default, leaves profiles and persistent PATH unchanged. Source env-extra.sh.
   --profile NAME       Select a preset install profile (Windows: dt-shell).
   --devtools-root DIR  Select the d_t root for --profile dt-shell.
   --dry-run            Preview without downloads or filesystem changes.
-  --only-codex         Install only the managed Codex CLI.
+  --only-codex         Open the interactive menu limited to the managed Codex CLI.
   --no-activate        Install without changing profiles or persistent PATH.
   --activate           Opt in to shell hooks and desktop user PATH registration.
   --root DIR           Choose another absolute playground directory.
@@ -91,11 +89,10 @@ while [ "$#" -gt 0 ]; do
     --activate) PD_ACTIVATE=1; shift ;;
     --use-existing-msys2) PD_USE_EXISTING_MSYS2=1; shift ;;
     --msys2-read-only) PD_MSYS2_READ_ONLY=1; shift ;;
-    --root|--tools|--package-dir|--msys2-root|--msys2-search-path|--platform|--profile|--devtools-root)
+    --root|--package-dir|--msys2-root|--msys2-search-path|--platform|--profile|--devtools-root)
       [ "$#" -ge 2 ] && [ -n "$2" ] || die "Missing value for $1."
       case "$1" in
         --root) PD_ROOT="$2"; PD_ROOT_EXPLICIT=1 ;;
-        --tools) PD_SELECTED_TOOLS="$2"; PD_SELECTION_MODE=explicit; PD_TOOLS_EXPLICIT=1 ;;
         --package-dir) PD_PACKAGE_DIR="$2" ;;
         --msys2-root) PD_MSYS2_ROOT_ARG="$2" ;;
         --msys2-search-path) PD_MSYS2_SEARCH_PATH_ARG="$2" ;;
@@ -108,9 +105,12 @@ while [ "$#" -gt 0 ]; do
     *) die "Unknown option: $1. Use --help." ;;
   esac
 done
-[ "$PD_ONLY_CODEX" -ne 1 ] || [ "$PD_TOOLS_EXPLICIT" -ne 1 ] || die "Choose --only-codex or --tools, not both."
-[ "$PD_INTERACTIVE" -ne 1 ] || [ "$PD_TOOLS_EXPLICIT" -ne 1 ] || die "Choose --interactive or --tools, not both."
-[ "$PD_DOWNLOAD_ONLY" -ne 1 ] || [ "$PD_INTERACTIVE" -ne 1 ] || die "Use --tools, not --interactive, to select an offline bundle."
+if [ "$PD_INTERACTIVE" -ne 1 ] && [ "$PD_SELECTION_MODE" != explicit ] &&
+    [ "$PD_DOWNLOAD_ONLY" -ne 1 ]; then
+  PD_INTERACTIVE=1
+fi
+[ "$PD_DOWNLOAD_ONLY" -ne 1 ] || [ "$PD_INTERACTIVE" -ne 1 ] ||
+  die "--download-only cannot be combined with --interactive."
 if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then
   [ "$PD_ONLY_CODEX" -ne 1 ] || die "--rustifiedgit-dev cannot be combined with --only-codex."
   [ "$PD_DOWNLOAD_ONLY" -ne 1 ] || die "--rustifiedgit-dev cannot be combined with --download-only."
@@ -140,11 +140,11 @@ case "$PD_PROFILE" in
   '') ;;
   dt-shell)
     [ "$PD_OS" = windows ] || die "--profile dt-shell is only available on Windows."
-    [ "$PD_INTERACTIVE" -ne 1 ] || die "Choose --profile dt-shell or --interactive, not both."
     [ "$PD_ONLY_CODEX" -ne 1 ] || die "Choose --profile dt-shell or --only-codex, not both."
     [ "$PD_RUSTIFIEDGIT_DEV" -ne 1 ] || die "--profile dt-shell cannot be combined with --rustifiedgit-dev."
     [ "$PD_ACTIVATE" -ne 1 ] || die "--profile dt-shell uses its sourceable activation script instead of persistent PATH changes."
-    if [ "$PD_SELECTION_MODE" != explicit ]; then
+    if [ "$PD_SELECTION_MODE" != explicit ] &&
+        { [ "$PD_DRY_RUN" -eq 1 ] || [ "$PD_DOWNLOAD_ONLY" -eq 1 ]; }; then
       PD_SELECTION_MODE=explicit
       PD_SELECTED_TOOLS='yazi,fzf,btop,rustifiedgit,vscode'
     fi
@@ -158,14 +158,14 @@ case "$PD_ROOT" in
   "$HOME") [ "$PD_OS" = windows ] || die "Choose a dedicated playground directory." ;;
 esac
 if [ "$PD_SELECTION_MODE" = explicit ]; then
-  [ -n "$PD_SELECTED_TOOLS" ] || die "--tools must select at least one tool."
+  [ -n "$PD_SELECTED_TOOLS" ] || die "The explicit tool selection is empty."
   pd_selection="$PD_SELECTED_TOOLS"
   while [ -n "$pd_selection" ]; do
     pd_id="${pd_selection%%,*}"
-    [ -n "$pd_id" ] || die "Empty tool ID in --tools."
+    [ -n "$pd_id" ] || die "Empty tool ID in the explicit selection."
     awk -F '\t' -v id="$pd_id" -v os="$PD_OS" '$1 == id && index("," $3 ",", "," os ",") { found = 1 } END { exit !found }' \
       "$PD_DIR/lib/interactive-tools.tsv" || die "Unsupported tool selection: $pd_id on $PD_OS."
-    case "$pd_selection" in *,*) pd_selection="${pd_selection#*,}"; [ -n "$pd_selection" ] || die "Empty tool ID in --tools." ;; *) break ;; esac
+    case "$pd_selection" in *,*) pd_selection="${pd_selection#*,}"; [ -n "$pd_selection" ] || die "Empty tool ID in the explicit selection." ;; *) break ;; esac
   done
   if [ "$PD_OS" = windows ] && pd_selected copilot && ! pd_selected pwsh; then PD_SELECTED_TOOLS="$PD_SELECTED_TOOLS,pwsh"; fi
 fi
@@ -236,7 +236,6 @@ if [ "$PD_OS" = windows ] && { [ "${PD_MSYS2_READY:-}" != 1 ] || [ "$PD_INTERACT
   if [ "$PD_USE_EXISTING_MSYS2" -eq 1 ]; then pd_windows_args+=(-UseExistingMsys2); fi
   if [ "$PD_MSYS2_READ_ONLY" -eq 1 ]; then pd_windows_args+=(-Msys2ReadOnly); fi
   if [ "$PD_RUSTIFIEDGIT_DEV" -eq 1 ]; then pd_windows_args+=(-RustifiedGitDev); fi
-  if [ "$PD_SELECTION_MODE" = explicit ]; then pd_windows_args+=(-Tools "$PD_SELECTED_TOOLS"); fi
   if [ "$PD_OFFLINE" -eq 1 ]; then pd_windows_args+=(-Offline); fi
   if [ "$PD_DOWNLOAD_ONLY" -eq 1 ]; then pd_windows_args+=(-DownloadOnly); fi
   if [ -n "$PD_PACKAGE_DIR" ]; then pd_windows_args+=(-PackageDirectory "$(cygpath -w "$PD_PACKAGE_DIR")"); fi

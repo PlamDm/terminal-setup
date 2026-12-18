@@ -36,13 +36,10 @@ $powerShellPath = (Get-Process -Id $PID).Path
 $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
-    foreach ($removedTool in @('tmux', 'pwsh')) {
-        $removedToolOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-            -File (Join-Path $repository 'install.ps1') -DryRun -Tools $removedTool 2>&1
-        Assert ($LASTEXITCODE -ne 0 -and
-            ($removedToolOutput -join "`n").Contains("Unknown Windows tool selection: $removedTool")) `
-            "$removedTool is still accepted as a Windows tool selection."
-    }
+    $removedToolsParameter = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $repository 'install.ps1') -DryRun -Tools vscode 2>&1
+    Assert ($LASTEXITCODE -ne 0 -and ($removedToolsParameter -join "`n").Contains('Tools')) `
+        'The removed -Tools parameter is still accepted.'
 } finally {
     $ErrorActionPreference = $previousErrorActionPreference
 }
@@ -50,33 +47,34 @@ $helpOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -Help 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The PowerShell installer help command failed.'
 $helpText = $helpOutput -join "`n"
-foreach ($required in @('Usage: install.ps1 -Interactive [options]', '-Interactive            Required', '-WithYaziHelpers', '-Help, -h')) {
+foreach ($required in @('Usage: install.ps1 [options]', '-Interactive            Explicitly request', '-WithYaziHelpers', '-Help, -h')) {
     Assert ($helpText.Contains($required)) "The PowerShell installer help omitted $required."
 }
-$previousErrorActionPreference = $ErrorActionPreference
+Assert (-not $helpText.Contains('-Tools')) 'The PowerShell installer help still advertises -Tools.'
+$onlyCodexPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+    -File (Join-Path $repository 'install.ps1') -DryRun -OnlyCodex 2>&1
+Assert ($LASTEXITCODE -eq 0 -and
+    ($onlyCodexPreview -join "`n").Contains('Tools will be selected interactively.')) `
+    'The Codex-only shortcut did not require interactive selection.'
+$installerPath = Join-Path $repository 'install.ps1'
+$interactiveModes = @(
+    @{ Name = 'default'; Arguments = @() },
+    @{ Name = 'Codex-only'; Arguments = @('-OnlyCodex') },
+    @{ Name = 'd_t profile'; Arguments = @('-Profile', 'dt-shell', '-DevToolsRoot', 'C:\MTC\d_t') }
+)
 try {
     $ErrorActionPreference = 'Continue'
-    $noninteractiveOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-        -File (Join-Path $repository 'install.ps1') -Tools wezterm 2>&1
-    $noninteractiveExitCode = $LASTEXITCODE
+    foreach ($mode in $interactiveModes) {
+        $modeArguments = @($mode.Arguments)
+        $modeOutput = & $powerShellPath -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+            -File $installerPath @modeArguments 2>&1
+        Assert ($LASTEXITCODE -ne 0 -and
+            ($modeOutput -join "`n").Contains('Interactive directory selection requires a terminal')) `
+            "$($mode.Name) installation bypassed interactive selection."
+    }
 } finally {
-    $ErrorActionPreference = $previousErrorActionPreference
+    $ErrorActionPreference = 'Stop'
 }
-Assert ($noninteractiveExitCode -ne 0 -and
-    ($noninteractiveOutput -join "`n").Contains('noninteractive installations are no longer supported')) `
-    'The Windows installer accepted a noninteractive installation.'
-$previousErrorActionPreference = $ErrorActionPreference
-try {
-    $ErrorActionPreference = 'Continue'
-    $onlyCodexOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-        -File (Join-Path $repository 'install.ps1') -Interactive -OnlyCodex 2>&1
-    $onlyCodexExitCode = $LASTEXITCODE
-} finally {
-    $ErrorActionPreference = $previousErrorActionPreference
-}
-Assert ($onlyCodexExitCode -ne 0 -and
-    ($onlyCodexOutput -join "`n").Contains('Select Codex from the interactive tool menu')) `
-    'The Codex-only shortcut bypassed the interactive tool menu.'
 $defaultPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The installer default-root dry run failed.'
@@ -84,49 +82,23 @@ $expectedRoot = Join-Path (Split-Path -Parent $repository) 'output'
 Assert (($defaultPreview -join "`n").Contains("Preview only; root: $expectedRoot")) `
     'The Windows install root does not default to the repository output folder.'
 $defaultPlan = $defaultPreview -join "`n"
-$expectedDefaultTools = @('yazi', 'fzf', 'btop', 'rustifiedgit', 'vscode')
-$missingDefaultTools = @($expectedDefaultTools | Where-Object { -not $defaultPlan.Contains($_) })
-Assert ($defaultPlan.Contains('Selected tools and dependencies:') -and
-    $missingDefaultTools.Count -eq 0) `
-    'The Windows default does not select the standalone native tools.'
-Assert ($defaultPlan.Contains('Skip MSYS2')) `
-    'The Windows default does not explain that its selected tools do not require MSYS2.'
-Assert ($defaultPlan.Contains('Skip the large optional MSYS2 Yazi preview/search helper packages.')) `
-    'The Windows default does not explain that optional Yazi helpers are skipped.'
-$vscodePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-    -File (Join-Path $repository 'install.ps1') -DryRun -Tools vscode 2>&1
-Assert ($LASTEXITCODE -eq 0) 'The VS Code-only dry run failed.'
-$vscodePlan = $vscodePreview -join "`n"
-Assert ($vscodePlan.Contains('Selected tools and dependencies: vscode') -and
-    $vscodePlan.Contains('Skip MSYS2') -and
-    $vscodePlan.Contains('PATH, profiles, environment variables, and shell launchers unchanged') -and
-    -not $vscodePlan.Contains('Use private MSYS2')) `
-    'The VS Code-only install did not skip MSYS2 and shell activation.'
-$nativePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-    -File (Join-Path $repository 'install.ps1') -DryRun -Tools yazi,rustifiedgit,wezterm,fzf,btop,notepadpp 2>&1
-Assert ($LASTEXITCODE -eq 0 -and ($nativePreview -join "`n").Contains('Skip MSYS2')) `
-    'Native-only tool selections did not skip MSYS2.'
+Assert ($defaultPlan.Contains('Tools will be selected interactively.') -and
+    $defaultPlan.Contains('MSYS2 is only needed for Bash, Git, optional Yazi helpers')) `
+    'The Windows installer did not default to interactive selection.'
 $devPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -RustifiedGitDev 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit development dry run failed.'
-Assert (($devPreview -join "`n").Contains('Selected tools and dependencies: git')) `
-    'RustifiedGit development did not select Git without selecting runtime tools.'
+Assert (($devPreview -join "`n").Contains('Tools will be selected interactively.')) `
+    'RustifiedGit development did not use the default interactive menu.'
 Assert (($devPreview -join "`n").Contains((Join-Path $expectedRoot 'src\RustifiedGit'))) `
     'RustifiedGit development preview omitted the clone destination.'
-$runtimePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-    -File (Join-Path $repository 'install.ps1') -DryRun -Tools rustifiedgit 2>&1
-Assert ($LASTEXITCODE -eq 0) 'The RustifiedGit runtime dry run failed.'
-$runtimePlan = $runtimePreview -join "`n"
-Assert ($runtimePlan.Contains('rustifiedgit') -and $runtimePlan.Contains('Skip MSYS2') -and
-    -not $runtimePlan.Contains('Selected tools and dependencies: rustifiedgit, git')) `
-    'The standalone RustifiedGit runtime unexpectedly requires private MSYS2 or managed Git.'
 $dtPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
     -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The d_t-shell profile dry run failed.'
 $dtPlan = $dtPreview -join "`n"
-Assert ($dtPlan.Contains('Selected tools and dependencies: fzf, yazi, rustifiedgit, btop, vscode')) `
-    'The d_t-shell profile selected the wrong default tools.'
+Assert ($dtPlan.Contains('Tools will be selected interactively.')) `
+    'The d_t-shell profile did not require interactive tool selection.'
 Assert ($dtPlan.Contains('Reuse d_t MSYS2 read-only')) `
     'The d_t-shell profile did not select read-only MSYS2 reuse.'
 $interactivePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
@@ -134,11 +106,6 @@ $interactivePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
 Assert ($LASTEXITCODE -eq 0 -and
     ($interactivePreview -join "`n").Contains('MSYS2 is only needed for Bash, Git, optional Yazi helpers')) `
     'The interactive preview does not explain which selections require MSYS2.'
-$dtOverride = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-    -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
-    -Tools yazi,fzf -PlaygroundRoot $expectedRoot -DevToolsRoot 'C:\MTC\d_t' 2>&1
-Assert ($LASTEXITCODE -eq 0 -and ($dtOverride -join "`n").Contains('Selected tools and dependencies: fzf, yazi')) `
-    'The d_t-shell profile did not allow an explicit tool override.'
 $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
@@ -155,7 +122,7 @@ $previousErrorActionPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
     $downloadOnlyPreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
-        -File (Join-Path $repository 'install.ps1') -DryRun -DownloadOnly -Tools rustifiedgit 2>&1
+        -File (Join-Path $repository 'install.ps1') -DryRun -DownloadOnly 2>&1
     $downloadOnlyExitCode = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = $previousErrorActionPreference

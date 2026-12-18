@@ -21,11 +21,14 @@ jobs:
           set -euo pipefail
           repository="$PWD"
           root="$PWD/.ci-playground/native"
+          selected_tools='bash,git,yazi,fzf,btop,wezterm,rustifiedgit,codex,copilot,vscode'
           mkdir -p "$root"
           cd "$root"
-          PATH=/usr/bin:/bin /bin/bash "$repository/installer/install.sh" --root "$root"
+          PD_SELECTION_MODE=explicit PD_SELECTED_TOOLS="$selected_tools" PATH=/usr/bin:/bin \
+            /bin/bash "$repository/installer/install.sh" --root "$root"
           printf '\n# preserve bootstrap customization\n' >> config/yazi/yazi.toml
-          PATH=/usr/bin:/bin /bin/bash "$repository/installer/install.sh" --root "$root" --offline
+          PD_SELECTION_MODE=explicit PD_SELECTED_TOOLS="$selected_tools" PATH=/usr/bin:/bin \
+            /bin/bash "$repository/installer/install.sh" --root "$root" --offline
           grep -q 'preserve bootstrap customization' config/yazi/yazi.toml
           cd ..
           mv native relocated
@@ -34,10 +37,10 @@ jobs:
           for command in bash git fzf yazi ya btop rustifiedgit codex copilot; do
             "./bin/$command" --version
           done
-          ./bin/tmux -V
           ./bin/wezterm --version
           ./bin/code --version
-          PATH=/usr/bin:/bin /bin/bash "$repository/installer/install.sh" --root "$PWD" --offline --tools bash,tmux,fzf
+          PD_SELECTION_MODE=explicit PD_SELECTED_TOOLS="$selected_tools" PATH=/usr/bin:/bin \
+            /bin/bash "$repository/installer/install.sh" --root "$PWD" --offline
   windows:
     runs-on: windows-2025
     steps:
@@ -68,6 +71,8 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           $installer = Join-Path $repository 'installer\install.ps1'
           $root = Join-Path $repository '.ci-playground\native'
+          $env:PD_SELECTION_MODE = 'explicit'
+          $env:PD_SELECTED_TOOLS = 'bash,git,yazi,fzf,btop,wezterm,rustifiedgit,codex,copilot,vscode,notepadpp'
           [IO.Directory]::CreateDirectory((Join-Path $root 'tmp')) | Out-Null
           $env:TEMP = Join-Path $root 'tmp'; $env:TMP = $env:TEMP
           Set-Location -LiteralPath $root
@@ -99,11 +104,9 @@ jobs:
             & ".\bin\$command.cmd" --version
             if ($LASTEXITCODE) { throw "Relocated command failed: $command" }
           }
-          & .\bin\tmux.cmd -V
-          if ($LASTEXITCODE) { throw 'Relocated tmux failed.' }
           & .\bin\code.cmd --version
           if ($LASTEXITCODE) { throw 'Relocated VS Code failed.' }
-          & powershell.exe -NoProfile -NonInteractive -File $installer -PlaygroundRoot $moved -Offline -Tools bash,tmux,fzf
+          & powershell.exe -NoProfile -NonInteractive -File $installer -PlaygroundRoot $moved -Offline
           if ($LASTEXITCODE) { throw 'Relocated offline rerun failed.' }
           if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $userPath -or
               [Environment]::GetEnvironmentVariable('Path', 'Machine') -cne $machinePath) {
