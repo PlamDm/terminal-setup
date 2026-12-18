@@ -442,7 +442,7 @@ while [ "$#" -gt 0 ]; do
   fi
 done
 [ -n "$pd_cwd_file" ] || exit 91
-printf '%s\r\n' 'C:/native-yazi-cwd/state/selected directory' > "$pd_cwd_file"
+printf '%s\r' 'C:/native-yazi-cwd/state/selected directory' > "$pd_cwd_file"
 EOF
   chmod 755 "$pd_root/install/yazi/yazi"
   cygpath() {

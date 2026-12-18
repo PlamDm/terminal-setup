@@ -124,7 +124,7 @@ if _pd_native_command_path yazi >/dev/null 2>&1; then
       XDG_RUNTIME_DIR="$_pd_native_root/tmp" \
       "$_pd_native_exe" "$@" --cwd-file "$_pd_cwd_file" || _pd_status=$?
     if [ -s "$_pd_cwd_file" ]; then
-      IFS= read -r _pd_new_cwd < "$_pd_cwd_file" || _pd_new_cwd=
+      IFS= read -r _pd_new_cwd < "$_pd_cwd_file" || :
       _pd_new_cwd=${_pd_new_cwd%$'\r'}
       case "$_pd_new_cwd" in
         [A-Za-z]:*)
