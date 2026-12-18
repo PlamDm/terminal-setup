@@ -154,6 +154,7 @@ unset _pd_login_profile _pd_profile_name _pd_playground_root
 $bashConfig = $bashConfig.Replace('@@PD_ACTIVATION_SCRIPT@@', $activationScript)
 
 $weztermConfigPath = Join-Path $PlaygroundRoot 'config\wezterm\devtools-console.lua'
+$weztermBinGroups = ($binGroups | ForEach-Object { "'" + $_ + "'" }) -join ', '
 $weztermConfig = @'
 local wezterm = require 'wezterm'
 local config_file = assert(wezterm.config_file, 'Load the d_t console config with --config-file')
@@ -204,13 +205,19 @@ if os.getenv('PD_NO_PRIVATE_MSYS2') ~= '1' then
   private_msys2_path =
     root .. '/install/msys2/ucrt64/bin;' .. root .. '/install/msys2/usr/bin;'
 end
+local managed_bin_paths = {}
+for _, group in ipairs({ @@PD_BIN_GROUPS@@ }) do
+  table.insert(managed_bin_paths, root .. '/bin/' .. group)
+end
 config.set_environment_variables.PATH =
   devtools_root .. '/bin/package_manager/7zip;' ..
   msys2_root .. '/usr/bin;' .. msys2_root .. '/mingw64/bin;' ..
-  root .. '/bin;' .. private_msys2_path .. (os.getenv('PATH') or '')
+  root .. '/bin;' .. table.concat(managed_bin_paths, ';') .. ';' ..
+  private_msys2_path .. (os.getenv('PATH') or '')
 
 return config
 '@
+$weztermConfig = $weztermConfig.Replace('@@PD_BIN_GROUPS@@', $weztermBinGroups)
 
 function Write-PDManagedConfig {
     param([string] $Path, [string] $Content, [string] $Marker)
