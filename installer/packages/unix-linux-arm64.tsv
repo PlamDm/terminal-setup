@@ -33,14 +33,6 @@ git	openssl	3.6.5	238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a94
 git	pcre2	10.49	2c01cc846cfd629ade4792e38e9880266077fc9ffc2c6724016008541893888d	https://conda.anaconda.org/conda-forge/linux-aarch64/pcre2-10.49-he574923_0.conda
 git	perl	5.44.0	7cf91a128068608c731df55e9c452cccb179b84df086ebc95f70797092c55d73	https://conda.anaconda.org/conda-forge/linux-aarch64/perl-5.44.0-1_h5bc82ec_perl5.conda
 git	zstd	1.5.7	427fd14bcb3b8659796fecc682716617409350fb5a98e5b7b47558a10d1a2fc7	https://conda.anaconda.org/conda-forge/linux-aarch64/zstd-1.5.7-h9d15635_7.conda
-tmux	_openmp_mutex	4.5	a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068	https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
-tmux	ca-certificates	2026.10.23	95619b9c1184be7175392eeb0ee7eeb5ccf25d280951f4225f2d62e725790be3	https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.10.23-hbd8a1cb_0.conda
-tmux	libevent	2.1.13	07f8561c8fbe2b3b349080aa90ee306d9bad0e148d4fbd0a0ffc680b02e7a989	https://conda.anaconda.org/conda-forge/linux-aarch64/libevent-2.1.13-h5c01fa6_0.conda
-tmux	libgcc	16.2.0	eae7a3449d5a3b5351c5427137c076cc3fc826645c7bfc42dc10772b783826f1	https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_7.conda
-tmux	libgomp	16.2.0	4406fd67c5beeb99b9372f9bf07aa3e40ca141e337eceebac3ff64aa72799494	https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_7.conda
-tmux	ncurses	6.6	d69a04914139627f0a6bfd19412d6c7f1e37edc896af84a6011e07e8bc1e69fa	https://conda.anaconda.org/conda-forge/linux-aarch64/ncurses-6.6-h2b6f883_1.conda
-tmux	openssl	3.6.5	238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a9485	https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.5-he6ad1d5_0.conda
-tmux	tmux	3.8_	c877a7505f6f23101cfc41ab1b1d215453d95bb69da25d69797852f38a5db9cd	https://conda.anaconda.org/conda-forge/linux-aarch64/tmux-3.8_-h895c1ed_2.conda
 fzf	fzf	0.75.0	03321b116baa647777b8e4ac1b41bd67b31bb381d4a60f4a7b05b4973f206e4a	https://conda.anaconda.org/conda-forge/linux-aarch64/fzf-0.75.0-h22914b5_0.conda
 btop	_openmp_mutex	4.5	a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068	https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
 btop	btop	1.4.8	6d1b183d751647ab5871d268fe5443703abd2b79f84da169c54aaa1a4c6a0bac	https://conda.anaconda.org/conda-forge/linux-aarch64/btop-1.4.8-h45ce4d5_0.conda

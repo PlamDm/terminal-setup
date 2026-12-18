@@ -24,7 +24,6 @@ function Get-PDToolCommandName {
     switch ($Id) {
         bash { return 'bash.exe' }
         git { return 'git.exe' }
-        tmux { return 'tmux.exe' }
         fzf { return 'fzf.exe' }
         yazi { return 'yazi.exe' }
         rustifiedgit { return 'rustifiedgit.exe' }
@@ -55,7 +54,7 @@ function Get-PDToolStatus {
     $managed = $false
     $available = $false
     $launcherNames = @{
-        bash = 'bash.cmd'; git = 'git.cmd'; tmux = 'tmux.cmd'; fzf = 'fzf.cmd'
+        bash = 'bash.cmd'; git = 'git.cmd'; fzf = 'fzf.cmd'
         yazi = 'yazi.cmd'; rustifiedgit = 'rustifiedgit.cmd'; wezterm = 'wezterm\wezterm.cmd'
         btop = 'btop.cmd'; codex = 'codex.cmd'; copilot = 'copilot.cmd'
         notepadpp = 'notepad++.cmd'; pwsh = 'pwsh.cmd'
@@ -67,7 +66,6 @@ function Get-PDToolStatus {
     $installDirectory = switch ($Id) {
         bash { Join-Path $installRoot 'msys2' }
         git { Join-Path $installRoot 'msys2' }
-        tmux { Join-Path $installRoot 'msys2' }
         fzf { Join-Path $installRoot 'fzf' }
         yazi { Join-Path $installRoot 'yazi' }
         rustifiedgit { Join-Path $installRoot 'rustifiedgit' }
@@ -87,7 +85,6 @@ function Get-PDToolStatus {
     $msysRelatives = switch ($Id) {
         bash { @('usr\bin\bash.exe') }
         git { @('usr\bin\git.exe') }
-        tmux { @('usr\bin\tmux.exe') }
         fzf { @('ucrt64\bin\fzf.exe', 'mingw64\bin\fzf.exe') }
         default { @() }
     }
@@ -101,7 +98,6 @@ function Get-PDToolStatus {
     $commandName = switch ($Id) {
         bash { 'bash' }
         git { 'git' }
-        tmux { 'tmux' }
         fzf { 'fzf' }
         yazi { 'yazi' }
         rustifiedgit { 'rustifiedgit' }
@@ -324,7 +320,7 @@ function Show-PDToolSelectionMenu {
         $status = Get-PDToolStatus -Id $item.Id -PlaygroundRoot $PlaygroundRoot -MsysRoot $MsysRoot
         $checked = -not ($status.Managed -or $status.Available)
         if ($Msys2ReadOnly -and -not ($status.Managed -or $status.Available)) {
-            if ($item.Id -in @('git', 'tmux')) { $checked = $false }
+            if ($item.Id -eq 'git') { $checked = $false }
         }
         $required = Test-PDRequiredTool -Id $item.Id -RustifiedGitDev:$RustifiedGitDev
         if ($required) { $checked = $true }

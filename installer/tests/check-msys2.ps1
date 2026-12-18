@@ -85,7 +85,11 @@ public class Msys2Fixture {
             File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "installed"), targets);
             return 0;
         }
-        if (name == "tmux" || name == "yazi" || name == "ya") {
+        if (name == "git") {
+            Console.WriteLine("PATH=" + Environment.GetEnvironmentVariable("PATH"));
+            return 0;
+        }
+        if (name == "yazi" || name == "ya") {
             Console.WriteLine("PATH=" + Environment.GetEnvironmentVariable("PATH"));
             Console.WriteLine("YAZI_FILE_ONE=" + Environment.GetEnvironmentVariable("YAZI_FILE_ONE"));
             return 0;
@@ -98,7 +102,7 @@ public class Msys2Fixture {
     }
 }
 '@
-    foreach ($name in @('pacman', 'pacman-key', 'gpgconf', 'tmux', 'git', 'file')) {
+    foreach ($name in @('pacman', 'pacman-key', 'gpgconf', 'git', 'file')) {
         Copy-Item -LiteralPath $driver -Destination (Join-Path $msysRoot "usr\bin\$name.exe")
     }
     foreach ($name in @('cargo', 'rustc', 'fzf', 'ffmpeg', 'ffprobe', '7z', 'jq', 'pdftoppm', 'pdftotext',
@@ -113,10 +117,10 @@ public class Msys2Fixture {
         Copy-Item -LiteralPath $driver -Destination $path
     }
     $env:PD_MSYS_FIXTURE_LOG = Join-Path $root 'calls'
-    $packages = @('bash', 'tmux', 'git', 'file') + @(
+    $packages = @('bash', 'git', 'file') + @(
         'rust', 'fzf', 'ffmpeg', '7zip', 'jq', 'poppler', 'fd', 'ripgrep', 'zoxide', 'resvg', 'imagemagick'
     ) | ForEach-Object {
-        if ($_ -in @('bash', 'tmux', 'git', 'file')) { $_ } else { 'mingw-w64-ucrt-x86_64-' + $_ }
+        if ($_ -in @('bash', 'git', 'file')) { $_ } else { 'mingw-w64-ucrt-x86_64-' + $_ }
     }
     $env:PD_MSYS_FIXTURE_PACKAGES = $packages -join "`n"
     function Get-PDMsys2Packages {
@@ -131,8 +135,7 @@ public class Msys2Fixture {
         }
         foreach ($name in $packages) {
             $features = switch ($name) {
-                bash { @('bash', 'tmux', 'git', 'yazi', 'rustifiedgit', 'fzf') }
-                tmux { @('tmux') }
+                bash { @('bash', 'git', 'yazi', 'rustifiedgit', 'fzf') }
                 git { @('git', 'yazi', 'rustifiedgit') }
                 mingw-w64-ucrt-x86_64-rust { @('rustifiedgit') }
                 mingw-w64-ucrt-x86_64-fzf { @('fzf') }
@@ -244,7 +247,7 @@ public class Msys2Fixture {
     $env:PD_MSYS_FIXTURE_PACKAGES = $packages -join "`n"
 
     foreach ($failure in @('dependency-change', 'database')) {
-        $env:PD_MSYS_FIXTURE_PACKAGES = ($packages | Where-Object { $_ -ne 'tmux' }) -join "`n"
+        $env:PD_MSYS_FIXTURE_PACKAGES = ($packages | Where-Object { $_ -ne 'git' }) -join "`n"
         $env:PD_MSYS_FIXTURE_QUERY_FAIL = if ($failure -eq 'database') { '1' } else { '0' }
         $env:PD_MSYS_FIXTURE_CHANGE_EXISTING = '1'
         $message = ''
@@ -256,11 +259,11 @@ public class Msys2Fixture {
     $env:PD_MSYS_FIXTURE_PACKAGES = $packages -join "`n"
     $env:PD_MSYS_FIXTURE_QUERY_FAIL = '0'
     $env:PD_MSYS_FIXTURE_CHANGE_EXISTING = '0'
-    $env:PD_MSYS_FIXTURE_PACKAGES = ($packages | Where-Object { $_ -ne 'tmux' }) -join "`n"
+    $env:PD_MSYS_FIXTURE_PACKAGES = ($packages | Where-Object { $_ -ne 'git' }) -join "`n"
     [IO.File]::WriteAllText($env:PD_MSYS_FIXTURE_LOG, '')
     Initialize-Msys2 -PreserveInstalled $true
     $installedMarker = Join-Path $msysRoot 'usr\bin\installed'
-    Assert ([IO.File]::ReadAllText($installedMarker).Trim().EndsWith(' tmux.pkg.tar.zst')) 'Setup did not install only the missing package.'
+    Assert ([IO.File]::ReadAllText($installedMarker).Trim().EndsWith(' git.pkg.tar.zst')) 'Setup did not install only the missing package.'
     Remove-Item -LiteralPath $installedMarker
     Assert ((Get-Msys2Snapshot) -ceq $before) 'Installing a missing package changed existing files.'
     Assert (@(Get-ChildItem -LiteralPath (Join-Path $PlaygroundRoot 'tmp') -Filter 'msys2-hooks.*').Count -eq 0) 'Temporary pacman guard was not cleaned up.'
@@ -378,11 +381,11 @@ pd_write_environment
 pd_install_rust
 "$PD_CARGO" --version
 "$PD_RUSTC" --version
-pd_write_launcher tmux "${PD_MSYS2_ROOT%/}/usr/bin/tmux.exe"
+pd_write_launcher git "${PD_MSYS2_ROOT%/}/usr/bin/git.exe"
 pd_write_launcher yazi "$PD_INSTALL/yazi/bin/yazi.exe"
 pd_write_launcher rustifiedgit "$PD_INSTALL/rustifiedgit/bin/rustifiedgit.exe"
 install_portable_yazi_windows
-"$PD_ROOT/bin/tmux/tmux" --version
+"$PD_ROOT/bin/git/git" --version
 "$PD_ROOT/bin/yazi/yazi" --version
 export PD_WEZTERM_EXE="$(cygpath -w "$PD_INSTALL/wezterm/v1/wezterm.exe")"
 export PD_BTOP_EXE="$(cygpath -w "$PD_INSTALL/btop/v1/btop.exe")"
@@ -393,7 +396,7 @@ export PD_MSYS2_PACKAGES_READY=1
 mkdir -p "$PD_ROOT/state" "$PD_ROOT/bin/code" "$PD_ROOT/bin/vs_code"
 printf 'code\tinstall/vscode/v1/Code.exe\n' > "$PD_ROOT/state/windows-commands.tsv"
 printf '%s\n' '@echo off' 'rem Managed by terminal-setup.' > "$PD_ROOT/bin/code/code.cmd"
-PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --tools bash,git,tmux
+PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --tools bash,git
 PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSYS2_ROOT" --only-codex
 '@)
     $output = & $testBash --noprofile --norc $rootCheck.Replace('\', '/') $repository.Replace('\', '/') $unixPlayground / 2>&1
@@ -413,7 +416,7 @@ PD_MSYS2_READY=1 "$BASH" "$1/install.sh" --root "$PD_ROOT" --msys2-root "$PD_MSY
     Assert ($text.Contains($msysRoot.Replace('\', '/') + '/ucrt64/bin')) 'Launcher PATH did not resolve the root-mounted UCRT64 tools.'
     Assert ($text.Contains('YAZI_FILE_ONE=' + $msysRoot.Replace('\', '/') + '/usr/bin/file.exe')) 'Yazi launcher did not resolve its root-mounted file helper.'
     $manifest = [IO.File]::ReadAllText((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'))
-    Assert ($manifest.Contains("tmux`t") -and $manifest.Contains("codex`t")) 'Codex-only setup lost the active versions of other tools.'
+    Assert ($manifest.Contains("git`t") -and $manifest.Contains("codex`t")) 'Codex-only setup lost the active versions of other tools.'
     Assert ($manifest -notmatch '(?m)^code\t') 'The obsolete Windows Code command remained in the manifest.'
     $pathProbe = Join-Path $PlaygroundRoot 'verify-powershell-path.ps1'
     [IO.File]::WriteAllText($pathProbe, @'
@@ -434,7 +437,7 @@ if ($entries -notcontains (Join-Path $root 'bin\git')) { throw 'The PowerShell a
     $portableRoot = ConvertTo-Msys2Path -Path $msysRoot
     $output = & $testBash --noprofile --norc $rootCheck.Replace('\', '/') $repository.Replace('\', '/') $unixPlayground $portableRoot 2>&1
     Assert ($LASTEXITCODE -eq 0) ("Portable MSYS2 root paths failed: " + ($output -join "`n"))
-    $output = & $hostBash --noprofile --norc (Join-Path $PlaygroundRoot 'bin\tmux\tmux').Replace('\', '/') --version 2>&1
+    $output = & $hostBash --noprofile --norc (Join-Path $PlaygroundRoot 'bin\git\git').Replace('\', '/') --version 2>&1
     $launcherExit = $LASTEXITCODE
     $launcherOutput = ($output -join "`n").Replace('\', '/')
     $expectedMsysBin = $msysRoot.Replace('\', '/') + '/ucrt64/bin'
@@ -451,7 +454,7 @@ PD_PLAYGROUND_ROOT="$(/usr/bin/cygpath.exe -u "$1")"
 PD_PLAYGROUND_MSYS2_ROOT="$(/usr/bin/cygpath.exe -u "$2")"
 export MSYSTEM=MSYS2 PD_PLAYGROUND_ROOT PD_PLAYGROUND_MSYS2_ROOT
 export PATH="$PD_PLAYGROUND_ROOT/bin:$PD_PLAYGROUND_MSYS2_ROOT/ucrt64/bin:$PD_PLAYGROUND_MSYS2_ROOT/usr/bin:$PATH"
-"$PD_PLAYGROUND_ROOT/bin/tmux/tmux" --version
+"$PD_PLAYGROUND_ROOT/bin/git/git" --version
 '@)
     $fastPathOutput = & $hostBash --noprofile --norc $fastPathScript.Replace('\', '/') `
         $PlaygroundRoot.Replace('\', '/') $msysRoot.Replace('\', '/') 2>&1

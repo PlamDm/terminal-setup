@@ -1,7 +1,6 @@
 # id	label	platforms
 bash	Bash	macos,linux,windows
 git	Git	macos,linux,windows
-tmux	tmux	macos,linux,windows
 fzf	fzf	macos,linux,windows
 yazi	Yazi (native; optional MSYS2 helpers)	macos,linux,windows
 rustifiedgit	RustifiedGit (prebuilt native)	macos,linux,windows
@@ -11,4 +10,3 @@ codex	Codex CLI	macos,linux,windows
 copilot	GitHub Copilot CLI	macos,linux,windows
 vscode	VS Code	macos,linux,windows
 notepadpp	Notepad++	windows
-pwsh	PowerShell 7	windows

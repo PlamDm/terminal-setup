@@ -24,8 +24,8 @@ try {
 $windowsTools = @(Get-PDInteractiveCatalog -Platform 'windows')
 $unixTools = @(Get-PDInteractiveCatalog -Platform 'linux')
 Assert (@($windowsTools | Where-Object { $_.Id -eq 'notepadpp' }).Count -eq 1) 'Notepad++ is missing from the Windows menu.'
-Assert (@($windowsTools | Where-Object { $_.Id -eq 'pwsh' }).Count -eq 1) 'PowerShell 7 is missing from the Windows menu.'
-Assert (@($unixTools | Where-Object { $_.Id -in @('notepadpp', 'pwsh') }).Count -eq 0) 'Windows-only tools leaked into the Unix menu.'
+Assert (@($windowsTools | Where-Object { $_.Id -in @('tmux', 'pwsh') }).Count -eq 0) 'Removed tools remain in the Windows menu.'
+Assert (@($unixTools | Where-Object { $_.Id -in @('notepadpp', 'tmux', 'pwsh') }).Count -eq 0) 'Removed or Windows-only tools leaked into the Unix menu.'
 Assert (@($unixTools | Where-Object { $_.Id -eq 'yazi' }).Count -eq 1) 'Yazi is missing from the Unix menu.'
 Assert (Test-PDInstallPath -Path 'D:\my-tools') 'A valid playground path was rejected.'
 Assert (Test-PDInstallPath -Path 'D:\Users\j.doe\my-tools') 'A path containing periods was rejected.'
@@ -33,6 +33,19 @@ Assert (-not (Test-PDInstallPath -Path 'D:\my tools')) 'A path containing spaces
 Assert (-not (Test-PDInstallPath -Path 'D:\')) 'A drive root was accepted as the playground.'
 
 $powerShellPath = (Get-Process -Id $PID).Path
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    foreach ($removedTool in @('tmux', 'pwsh')) {
+        $removedToolOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
+            -File (Join-Path $repository 'install.ps1') -DryRun -Tools $removedTool 2>&1
+        Assert ($LASTEXITCODE -ne 0 -and
+            ($removedToolOutput -join "`n").Contains("Unknown Windows tool selection: $removedTool")) `
+            "$removedTool is still accepted as a Windows tool selection."
+    }
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
 $helpOutput = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -Help 2>&1
 Assert ($LASTEXITCODE -eq 0) 'The PowerShell installer help command failed.'
@@ -119,7 +132,7 @@ Assert ($dtPlan.Contains('Reuse d_t MSYS2 read-only')) `
 $interactivePreview = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Interactive 2>&1
 Assert ($LASTEXITCODE -eq 0 -and
-    ($interactivePreview -join "`n").Contains('MSYS2 is only needed for Bash, Git, tmux')) `
+    ($interactivePreview -join "`n").Contains('MSYS2 is only needed for Bash, Git, optional Yazi helpers')) `
     'The interactive preview does not explain which selections require MSYS2.'
 $dtOverride = & $powerShellPath -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $repository 'install.ps1') -DryRun -Profile dt-shell `
@@ -238,10 +251,10 @@ Assert (Test-PDNeedsMsys2 -SelectedTools @('git')) `
 Assert (Test-PDNeedsMsys2 -SelectedTools @('vscode') -Profile 'dt-shell') `
     'The d_t profile did not preserve its MSYS2 requirement.'
 $skipSelection = Remove-PDMSYS2DependentTools -SelectedTools @(
-    'bash', 'git', 'tmux', 'yazi', 'rustifiedgit', 'wezterm', 'vscode', 'fzf'
+    'bash', 'git', 'yazi', 'rustifiedgit', 'wezterm', 'vscode', 'fzf'
 )
 Assert ((($skipSelection.SelectedTools -join ',') -ceq 'yazi,rustifiedgit,wezterm,vscode,fzf') -and
-    (($skipSelection.SkippedTools -join ',') -ceq 'bash,git,tmux')) `
+    (($skipSelection.SkippedTools -join ',') -ceq 'bash,git')) `
     'Skipping MSYS2 did not retain standalone tools while omitting only runtime-dependent selections.'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('terminal-interactive-' + [Guid]::NewGuid().ToString('N'))
@@ -254,11 +267,10 @@ try {
     $git = Join-Path $managedMsys 'usr\bin\git.exe'
     $cargo = Join-Path $managedMsys 'ucrt64\bin\cargo.exe'
     $rustc = Join-Path $managedMsys 'ucrt64\bin\rustc.exe'
-    $tmux = Join-Path $externalMsys 'usr\bin\tmux.exe'
     $yazi = Join-Path $root 'install\yazi\v26.9.1\yazi.exe'
     $rustifiedGit = Join-Path $root 'install\rustifiedgit\v0.1.3\rustifiedgit.exe'
     $externalFzf = Join-Path $externalMsys 'mingw64\bin\fzf.exe'
-    foreach ($path in @($copilot, $git, $cargo, $rustc, $tmux, $fzf, $code, $yazi, $rustifiedGit, $externalFzf)) {
+    foreach ($path in @($copilot, $git, $cargo, $rustc, $fzf, $code, $yazi, $rustifiedGit, $externalFzf)) {
         [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
         [IO.File]::WriteAllText($path, 'fixture')
     }
@@ -266,9 +278,6 @@ try {
     Assert $status.Managed 'A tool under the playground was not marked as managed.'
     $status = Get-PDToolStatus -Id 'git' -PlaygroundRoot $root -MsysRoot $managedMsys
     Assert $status.Managed 'A private MSYS2 package was not marked as managed.'
-    $status = Get-PDToolStatus -Id 'tmux' -PlaygroundRoot $root -MsysRoot $externalMsys
-    Assert $status.Available 'A package in reused MSYS2 was not marked as externally available.'
-    Assert (-not $status.Managed) 'A package in reused MSYS2 was incorrectly marked as playground-managed.'
     $status = Get-PDToolStatus -Id 'fzf' -PlaygroundRoot $root -MsysRoot $externalMsys
     Assert $status.Managed 'A prebuilt FZF executable was not marked as managed.'
     $status = Get-PDToolStatus -Id 'yazi' -PlaygroundRoot $root -MsysRoot $externalMsys

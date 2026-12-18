@@ -17,7 +17,7 @@ $launcherMsysRoot = $msysRoot
 $headers = @{ 'User-Agent' = 'terminal-setup-test'; 'Accept' = 'application/vnd.github+json' }
 $Interactive = $false
 $OnlyCodex = $false
-$selectedTools = @('copilot', 'pwsh', 'notepadpp')
+$selectedTools = @('copilot', 'notepadpp')
 $PackageDirectory = ''
 $Offline = $false
 . (Join-Path $PSScriptRoot '..\lib\packages.ps1')
@@ -345,7 +345,6 @@ try {
             $externalCommands = @(
                 (Join-Path $externalMsysRoot 'usr\bin\bash.exe'),
                 (Join-Path $externalMsysRoot 'usr\bin\git.exe'),
-                (Join-Path $externalMsysRoot 'usr\bin\tmux.exe'),
                 (Join-Path $externalMsysRoot 'ucrt64\bin\fd.exe')
             )
             foreach ($path in $externalCommands) {
@@ -360,8 +359,7 @@ try {
             [IO.File]::WriteAllLines((Join-Path $stateDirectory 'windows-commands.tsv'), @(
                 "bash`t$($externalCommands[0])",
                 "git`t$($externalCommands[1])",
-                "tmux`t$($externalCommands[2])",
-                "fd`t$($externalCommands[3])",
+                "fd`t$($externalCommands[2])",
                 "code`tinstall/vscode/Code.exe",
                 "notepad++`tinstall/notepad++/fixture/notepad++.exe"
             ))
@@ -398,7 +396,7 @@ try {
                 -not $nativeManifest.Contains("rustifiedgit`t") -or
                 -not $nativeManifest.Contains("wezterm`t") -or
                 -not $nativeManifest.Contains("notepad++`t") -or
-                $nativeManifest -match '(?m)^(bash|git|tmux|fd)\t' -or
+                $nativeManifest -match '(?m)^(bash|git|fd)\t' -or
                 $nativeManifest.Contains('external-msys')) {
                 throw ('The native-only manifest did not retain standalone tools and exclude MSYS2 commands: ' +
                     $nativeManifest)

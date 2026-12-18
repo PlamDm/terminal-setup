@@ -219,12 +219,12 @@ function Test-PDNeedsMsys2 {
     if ($OnlyCodex) { return $false }
     if ($WithYaziHelpers -and $SelectedTools -contains 'yazi') { return $true }
     return @($SelectedTools | Where-Object {
-        $_ -in @('bash', 'git', 'tmux')
+        $_ -in @('bash', 'git')
     }).Count -gt 0
 }
 function Remove-PDMSYS2DependentTools {
     param([string[]] $SelectedTools)
-    $msysTools = @('bash', 'git', 'tmux')
+    $msysTools = @('bash', 'git')
     return [pscustomobject]@{
         SelectedTools = @($SelectedTools | Where-Object { $_ -notin $msysTools })
         SkippedTools = @($SelectedTools | Where-Object { $_ -in $msysTools })
@@ -1044,7 +1044,6 @@ function Write-WindowsLaunchers {
                 $lines += 'set "BASH_ENV=' + $configDirectory + '\bash\bashrc"'
                 $extra = '--rcfile "' + $configDirectory + '\bash\bashrc" '
             }
-            'tmux' { $extra = '-S "' + $PlaygroundRoot + '\state\tmux\socket" -f "' + $configDirectory + '\tmux\tmux.conf" ' }
             'rustifiedgit' { $extra = '--use-config-dir "' + $configDirectory + '\rustifiedgit" ' }
             'wezterm' {
                 if ($NoMsys2) { $lines += 'set "PD_NO_PRIVATE_MSYS2=1"' }
@@ -1300,7 +1299,7 @@ if ($DryRun) {
     if ($Interactive) { Write-Host '[playground] Tools will be selected interactively.' }
     else { Write-Host ('[playground] Selected tools and dependencies: ' + ($plan.Id -join ', ')) }
     if ($Interactive) {
-        Write-Host '[playground] MSYS2 is only needed for Bash, Git, tmux, optional Yazi helpers, or RustifiedGit development.'
+        Write-Host '[playground] MSYS2 is only needed for Bash, Git, optional Yazi helpers, or RustifiedGit development.'
     } elseif ($noMsys2Install) {
         Write-Host '[playground] Skip MSYS2; the selected Windows tools do not require its runtime.'
     } elseif ($Profile -ieq 'dt-shell') {

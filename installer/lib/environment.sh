@@ -935,7 +935,6 @@ case "$(uname -s)" in
 esac
 EOF
         printf 'exec "$_pd_target" --use-config-dir "$PD_PLAYGROUND_ROOT/config/rustifiedgit" "$@"\n' ;;
-      tmux) printf 'exec "$_pd_target" -S "$PD_PLAYGROUND_ROOT/state/tmux/socket" -f "$PD_PLAYGROUND_ROOT/config/tmux/tmux.conf" "$@"\n' ;;
       copilot)
         if [ "${PD_OS:-}" = windows ] && [ -n "${PD_PWSH:-}" ]; then
           case "$PD_PWSH" in

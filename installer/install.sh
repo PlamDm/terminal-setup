@@ -320,7 +320,7 @@ trap 'printf "[playground] Failed at line %s. Fix the reported error and rerun.\
 if [ "$PD_DOWNLOAD_ONLY" -ne 1 ]; then pd_write_environment; fi
 pd_wants_unix_tools() {
   local pd_id
-  for pd_id in bash git tmux yazi btop fzf; do
+  for pd_id in bash git yazi btop fzf; do
     pd_selected "$pd_id" && return 0
   done
   return 1
@@ -446,7 +446,7 @@ register_optional_command() {
 
 pd_windows_command_selected() {
   case "$1" in
-    bash|git|tmux|fzf|yazi|rustifiedgit|wezterm|btop|codex|copilot)
+    bash|git|fzf|yazi|rustifiedgit|wezterm|btop|codex|copilot)
       pd_selected "$1" ;;
     ya|file|ffmpeg|ffprobe|7z|7zz|jq|pdftoppm|pdftotext|pdfinfo|fd|rg|zoxide|resvg|magick|xclip|wl-copy|wl-paste|gio)
       pd_selected yazi ;;
@@ -510,7 +510,6 @@ if pd_selected codex; then
 fi
 if [ "$PD_OS" = windows ]; then
   if pd_selected bash; then register_command bash "${PD_MSYS2_ROOT%/}/usr/bin/bash.exe"; fi
-  if pd_selected tmux; then register_available_command tmux "${PD_MSYS2_ROOT%/}/usr/bin/tmux.exe"; fi
   if pd_selected git; then
     if [ -n "$PD_GIT" ]; then register_command git "$PD_GIT"
     else register_available_command git "${PD_MSYS2_ROOT%/}/usr/bin/git.exe"; fi
@@ -536,7 +535,7 @@ if [ "$PD_OS" = windows ]; then
   if pd_selected notepadpp; then register_command 'notepad++' "$PD_NOTEPAD"; fi
   if pd_selected pwsh; then register_command pwsh "$PD_PWSH"; fi
 else
-  for pd_cmd in bash tmux yazi ya git btop fzf; do
+  for pd_cmd in bash yazi ya git btop fzf; do
     pd_id="$pd_cmd"
     [ "$pd_cmd" != ya ] || pd_id=yazi
     if pd_selected "$pd_id"; then register_command "$pd_cmd" "$PD_TOOL_BIN/$pd_cmd"; fi
@@ -635,7 +634,7 @@ if [ "$PD_PROFILE" = dt-shell ]; then
   log "Add this to d_t .bashrc when ready: . \"$PD_ROOT/activate-dt.sh\""
 fi
 if [ "$PD_ONLY_CODEX" -ne 1 ]; then
-  for pd_cmd in bash tmux yazi rustifiedgit fzf btop wezterm copilot code; do
+  for pd_cmd in bash yazi rustifiedgit fzf btop wezterm copilot code; do
     if [ -x "$PD_BIN/$pd_cmd" ]; then log "$pd_cmd -> $PD_BIN/$pd_cmd"; fi
   done
 fi

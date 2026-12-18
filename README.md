@@ -28,7 +28,7 @@ git clone https://github.com/PlamDm/terminal-setup.git personal-tools
 ```
 
 ```bash
-bash ./installer/install.sh --tools bash,tmux,yazi,fzf,copilot
+bash ./installer/install.sh --tools bash,yazi,fzf,copilot
 ```
 
 For an optional RustifiedGit development checkout and Rust/Cargo environment,
