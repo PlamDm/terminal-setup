@@ -409,6 +409,11 @@ try {
             }
             Write-WindowsLaunchers -NoMsys2
             Write-YaziIntegrationLaunchers
+            $psexeLauncher = Join-Path $binDirectory 'wezterm\psexe-yazi.cmd'
+            if (-not (Test-Path -LiteralPath $psexeLauncher -PathType Leaf) -or
+                -not [IO.File]::ReadAllText($psexeLauncher).Contains('open-psexe-tab.ps1')) {
+                throw 'Native-only setup did not create the Yazi PowerShell-tab launcher.'
+            }
             $nativeActivation = Join-Path $PlaygroundRoot 'activate-native.sh'
             Write-PDNativeBashActivation -TemplatePath (Join-Path $repository 'lib\native-activate.sh')
             if (-not (Test-Path -LiteralPath $nativeActivation -PathType Leaf) -or

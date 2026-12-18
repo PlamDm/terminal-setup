@@ -46,7 +46,7 @@ foreach ($config in @($source, $template)) {
         'brave_pdf',
         'run = ''"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe" --single-argument "%s1"'', orphan = true, desc = "BravePDF", for = "windows"',
         'psexe',
-        'wezterm.cmd cli spawn --pane-id "%WEZTERM_PANE%" --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
+        'psexe-yazi.cmd "%d1" "%s1"',
         'url = "*.{ps1,PS1}"',
         '{ url = "*.{ps1,PS1}", use = [ "psexe",',
         'mime = "folder/*"',
@@ -136,6 +136,9 @@ $installerWindows = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1')
 if (-not $installerWindows.Contains("Source = 'yazi\init.lua'; Relative = 'yazi\init.lua'") -or
     -not $installerWindows.Contains("Source = 'yazi\theme.toml'; Relative = 'yazi\theme.toml'")) {
     throw 'The Windows installer does not seed the Yazi initializer and theme.'
+}
+if (-not $installerWindows.Contains("@{ Name = 'psexe-yazi.cmd'; Command = 'wezterm'; Script = 'open-psexe-tab.ps1' }")) {
+    throw 'The Windows installer does not create the Yazi PowerShell-tab launcher.'
 }
 $keymapSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\keymap.toml'))
 $keymapTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\keymap.toml'))
@@ -256,6 +259,7 @@ if (-not $copilotRunner.Contains("'bin\copilot\copilot.cmd'")) {
 }
 foreach ($required in @(
     'templates\yazi\scripts\open-copilot-tab.ps1',
+    'templates\yazi\scripts\open-psexe-tab.ps1',
     'templates\yazi\scripts\open-notepadpp.ps1',
     'templates\yazi\scripts\open-rsgit-file-history.ps1',
     'templates\yazi\scripts\rsgit-warm-commit-graph.ps1',
@@ -317,7 +321,7 @@ if (-not $installerShell.Contains($installScript)) {
 if (-not $installerShell.Contains('rsgit-warm-commit-graph.ps1')) {
     throw 'The installer does not copy the background commit-graph worker into the managed tools bin.'
 }
-foreach ($required in @('open-copilot-tab.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi', 'fzf.yazi')) {
+foreach ($required in @('open-copilot-tab.ps1', 'open-psexe-tab.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi', 'fzf.yazi')) {
     if (-not $installerShell.Contains($required)) {
         throw "The Bash installer does not seed a Yazi dependency: $required"
     }
@@ -531,11 +535,13 @@ try {
     $gitLauncherDirectory = Join-Path $testBin 'git'
     $rustifiedGitLauncherDirectory = Join-Path $testBin 'rustifiedgit'
     $weztermLauncherDirectory = Join-Path $testBin 'wezterm'
+    $powershellLauncherDirectory = Join-Path $testBin 'pwsh'
     $copilotLauncherDirectory = Join-Path $testBin 'copilot'
     $fzfLauncherDirectory = Join-Path $testRoot 'bin\fzf'
     [IO.Directory]::CreateDirectory($gitLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($rustifiedGitLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($weztermLauncherDirectory) | Out-Null
+    [IO.Directory]::CreateDirectory($powershellLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($copilotLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($fzfLauncherDirectory) | Out-Null
     $managedPathEntries = [Collections.Generic.List[string]]::new()
@@ -600,6 +606,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $gitLauncherDirectory 'git.cmd'), $gitStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $rustifiedGitLauncherDirectory 'rustifiedgit.cmd'), $rustifiedGitStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $weztermLauncherDirectory 'wezterm.cmd'), $weztermStub, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $powershellLauncherDirectory 'pwsh.cmd'), '@echo off', [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $testBin 'mintty.cmd'), $minttyStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $copilotLauncherDirectory 'copilot.cmd'), $copilotStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $testBin 'notepad++.cmd'), $notepadStub, [Text.Encoding]::ASCII)
@@ -643,7 +650,7 @@ try {
     )
     $availableOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
     foreach ($availableOpener in @(
-        'edit', 'notepadpp', 'notepadpp_dir', 'vscode', 'git_difftool', 'git_difftool_staged'
+        'edit', 'notepadpp', 'notepadpp_dir', 'vscode', 'git_difftool', 'git_difftool_staged', 'psexe'
     )) {
         if ($availableOpener -notin $availableOpeners) {
             throw "An installed external opener was not detected: $availableOpener"
@@ -730,6 +737,18 @@ try {
 
     $yaziWorkingDirectory = Join-Path $testRoot 'Yazi working directory'
     [IO.Directory]::CreateDirectory($yaziWorkingDirectory) | Out-Null
+    Remove-Item -LiteralPath $weztermArgumentsFile -ErrorAction SilentlyContinue
+    & (Join-Path $repository 'templates\yazi\scripts\open-psexe-tab.ps1') `
+        $yaziWorkingDirectory $selectedFile
+    if ($LASTEXITCODE -ne 0) { throw 'The Yazi PowerShell-tab helper failed its launch test.' }
+    if ($env:PATH -cne $testPath) { throw 'The Yazi PowerShell-tab helper did not restore PATH after spawning WezTerm.' }
+    $weztermArguments = [IO.File]::ReadAllText($weztermArgumentsFile)
+    if (-not $weztermArguments.Contains('--pane-id 4242') -or
+        -not $weztermArguments.Contains($yaziWorkingDirectory) -or
+        -not $weztermArguments.Contains('-File') -or
+        -not $weztermArguments.Contains($selectedFile)) {
+        throw 'The Yazi PowerShell-tab helper did not pass the pane, working directory, and script path to WezTerm.'
+    }
     & (Join-Path $repository 'templates\yazi\scripts\open-copilot-tab.ps1') '__YAZI_CWD__' $yaziWorkingDirectory
     if ($LASTEXITCODE -ne 0) { throw 'The Yazi Copilot tab helper failed its launch test.' }
     if ($env:PATH -cne $testPath) { throw 'The Yazi Copilot tab helper did not restore PATH after spawning WezTerm.' }

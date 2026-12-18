@@ -1109,6 +1109,7 @@ function Write-YaziIntegrationLaunchers {
         @{ Name = 'notepadpp-yazi.cmd'; Command = 'notepad++'; Script = 'open-notepadpp.ps1' },
         @{ Name = 'rsgit-fh-yazi.cmd'; Command = 'rsgit-fh-yazi'; Script = 'open-rsgit-file-history.ps1' },
         @{ Name = 'vscode-yazi.cmd'; Command = 'yazi'; Script = 'open-vscode.ps1' },
+        @{ Name = 'psexe-yazi.cmd'; Command = 'wezterm'; Script = 'open-psexe-tab.ps1' },
         @{ Name = 'copilot-yazi.cmd'; Command = 'copilot-yazi'; Script = 'open-copilot-tab.ps1' },
         @{ Name = 'copilot-yazi-bash.cmd'; Command = 'copilot-yazi-bash'; Script = 'open-copilot-bash.ps1' }
     )) {

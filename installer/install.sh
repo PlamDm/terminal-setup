@@ -576,7 +576,7 @@ if pd_selected yazi; then
     mkdir -p "$(dirname "$pd_yazi_notepadpp_script")"
     cp "$PD_DIR/templates/yazi/scripts/open-notepadpp.ps1" "$pd_yazi_notepadpp_script"
   fi
-  for pd_yazi_script in open-copilot-tab.ps1 run-copilot.ps1 open-vscode.ps1; do
+  for pd_yazi_script in open-copilot-tab.ps1 open-psexe-tab.ps1 run-copilot.ps1 open-vscode.ps1; do
     pd_yazi_script_destination="$PD_ROOT/config/yazi/scripts/$pd_yazi_script"
     if [ ! -e "$pd_yazi_script_destination" ] && [ ! -L "$pd_yazi_script_destination" ]; then
       mkdir -p "$(dirname "$pd_yazi_script_destination")"

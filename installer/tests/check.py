@@ -1956,13 +1956,14 @@ yazi || exit
             yazi_config = (config / "yazi.toml").read_text()
             self.assertIn('url = "*.{ps1,PS1}", use = [ "psexe",', yazi_config)
             self.assertIn(
-                'wezterm.cmd cli spawn --pane-id "%WEZTERM_PANE%" --cwd "%d1" -- cmd.exe /d /c pwsh.cmd -NoLogo -NoExit -File "%s1"',
+                'psexe-yazi.cmd "%d1" "%s1"',
                 yazi_config,
             )
             self.assertIn("open_offset = [0, 1, 80, 24]", yazi_config)
             self.assertNotIn(r"C:\MTC\d_t", yazi_config)
             for relative in (
                 "scripts/open-copilot-tab.ps1",
+                "scripts/open-psexe-tab.ps1",
                 "scripts/run-copilot.ps1",
                 "plugins/compare-menu.yazi/main.lua",
             ):
