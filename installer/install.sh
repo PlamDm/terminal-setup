@@ -565,7 +565,7 @@ if pd_selected yazi; then
       esac
     fi
   done
-  for pd_config in keymap.toml yazi.toml; do
+  for pd_config in init.lua keymap.toml yazi.toml; do
     if [ ! -e "$PD_ROOT/config/yazi/$pd_config" ]; then cp "$PD_DIR/yazi/$pd_config" "$PD_ROOT/config/yazi/$pd_config"; fi
   done
   pd_yazi_history_script="$PD_ROOT/config/yazi/scripts/open-rsgit-file-history.ps1"
@@ -606,6 +606,34 @@ if pd_selected yazi; then
     else
       printf '\n[[mgr.prepend_keymap]]\non = ["c", "b"]\nrun = "plugin copy-bash-path"\ndesc = "Copy Bash path"\n' >> "$pd_yazi_keymap"
     fi
+  fi
+  pd_yazi_config="$PD_ROOT/config/yazi/yazi.toml"
+  if ! grep -Fq 'run = "git"' "$pd_yazi_config"; then
+    cat >> "$pd_yazi_config" <<'PD_YAZI_GIT_FETCHERS'
+
+# BEGIN terminal-setup managed git fetchers
+[[plugin.prepend_fetchers]]
+url = "*"
+run = "git"
+group = "git"
+
+[[plugin.prepend_fetchers]]
+url = "*/"
+run = "git"
+group = "git"
+# END terminal-setup managed git fetchers
+PD_YAZI_GIT_FETCHERS
+  fi
+  pd_yazi_init="$PD_ROOT/config/yazi/init.lua"
+  if ! grep -Fq 'require("git")' "$pd_yazi_init"; then
+    cat >> "$pd_yazi_init" <<'PD_YAZI_GIT_INIT'
+
+-- BEGIN terminal-setup managed git plugin
+require("git"):setup {
+  order = 1500,
+}
+-- END terminal-setup managed git plugin
+PD_YAZI_GIT_INIT
   fi
   pd_yazi_graph_worker="$PD_ROOT/bin/rustifiedgit/rsgit-warm-commit-graph.ps1"
   pd_yazi_graph_legacy="$PD_ROOT/bin/rsgit-warm-commit-graph.ps1"

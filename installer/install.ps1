@@ -281,6 +281,7 @@ function Copy-PDWindowsNativeConfiguration {
     $configRoot = Join-Path $PlaygroundRoot 'config'
     foreach ($item in @(
         [pscustomobject]@{ Source = 'wezterm.lua'; Relative = 'wezterm\wezterm.lua' },
+        [pscustomobject]@{ Source = 'yazi\init.lua'; Relative = 'yazi\init.lua' },
         [pscustomobject]@{ Source = 'yazi\yazi.toml'; Relative = 'yazi\yazi.toml' },
         [pscustomobject]@{ Source = 'yazi\keymap.toml'; Relative = 'yazi\keymap.toml' }
     )) {
@@ -1186,6 +1187,7 @@ function Update-PDYaziMenu {
     $templatePath = Join-Path $templateRoot 'yazi.toml'
     [void](Update-PDYaziOpenersConfig -ConfigPath $configPath -TemplatePath $templatePath `
         -AvailableOpeners $availableOpeners)
+    [void](Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $configYazi)
     Write-Host '[playground] Updated the Yazi Enter menu for the installed tools.'
 }
 function Update-WezTermMsys2Config {

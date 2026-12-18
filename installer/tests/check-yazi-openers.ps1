@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $source = [IO.File]::ReadAllText((Join-Path $repository 'yazi\yazi.toml'))
 $template = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\yazi.toml'))
+$initSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\init.lua'))
+$initTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\init.lua'))
 $installerShell = [IO.File]::ReadAllText((Join-Path $repository 'install.sh'))
 $environment = [IO.File]::ReadAllText((Join-Path $repository 'lib\environment.sh'))
 $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
@@ -89,6 +91,25 @@ foreach ($config in @($source, $template)) {
     }
 }
 if ($source -cne $template) { throw 'The Yazi source and template configurations differ.' }
+if ($initSource -cne $initTemplate) { throw 'The Yazi source and template initializers differ.' }
+foreach ($required in @(
+    'url = "*"',
+    'url = "*/"',
+    'run = "git"',
+    'group = "git"'
+)) {
+    if (-not $source.Contains($required)) { throw "The Yazi Git fetcher is missing: $required" }
+}
+foreach ($required in @('require("git"):setup {', 'order = 1500')) {
+    if (-not $initSource.Contains($required)) { throw "The Yazi Git plugin setup is missing: $required" }
+}
+if (-not $installerShell.Contains('for pd_config in init.lua keymap.toml yazi.toml')) {
+    throw 'The Unix installer does not seed the Yazi initializer.'
+}
+$installerWindows = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
+if (-not $installerWindows.Contains("Source = 'yazi\init.lua'; Relative = 'yazi\init.lua'")) {
+    throw 'The Windows installer does not seed the Yazi initializer.'
+}
 $keymapSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\keymap.toml'))
 $keymapTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\keymap.toml'))
 if ($keymapSource -cne $keymapTemplate) { throw 'The Yazi source and template keymaps differ.' }
@@ -247,6 +268,11 @@ foreach ($required in @('open-copilot-tab.ps1', 'run-copilot.ps1', 'open-vscode.
 if (-not $installer.Contains('plugins\fzf.yazi')) {
     throw 'The Windows installer does not seed the Yazi fzf plugin.'
 }
+foreach ($required in @('PD_YAZI_GIT_FETCHERS', 'PD_YAZI_GIT_INIT')) {
+    if (-not $installerShell.Contains($required)) {
+        throw "The Bash installer does not integrate the Yazi Git plugin: $required"
+    }
+}
 
 $testRoot = Join-Path $env:TEMP ('yazi-rsgit-fh-' + [Guid]::NewGuid().ToString('N'))
 $testBin = Join-Path $testRoot 'bin'
@@ -295,6 +321,26 @@ try {
     [IO.Directory]::CreateDirectory($fileDirectory) | Out-Null
     [IO.File]::WriteAllText($selectedFile, '')
     [IO.Directory]::CreateDirectory((Split-Path -Parent $yaziConfigFixture)) | Out-Null
+    $gitPluginConfigDirectory = Join-Path $testRoot 'git-plugin-config'
+    [IO.Directory]::CreateDirectory($gitPluginConfigDirectory) | Out-Null
+    $gitPluginConfig = Join-Path $gitPluginConfigDirectory 'yazi.toml'
+    $gitPluginInit = Join-Path $gitPluginConfigDirectory 'init.lua'
+    [IO.File]::WriteAllText($gitPluginConfig, "[mgr]`nshow_hidden = true`n")
+    [IO.File]::WriteAllText($gitPluginInit, '-- preserve user init`n')
+    if (-not (Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $gitPluginConfigDirectory)) {
+        throw 'The Yazi installer did not configure the Git plugin.'
+    }
+    $gitPluginConfigText = [IO.File]::ReadAllText($gitPluginConfig)
+    $gitPluginInitText = [IO.File]::ReadAllText($gitPluginInit)
+    if (-not $gitPluginConfigText.Contains('show_hidden = true') -or
+        -not $gitPluginConfigText.Contains('run = "git"') -or
+        -not $gitPluginInitText.Contains('-- preserve user init') -or
+        -not $gitPluginInitText.Contains('require("git"):setup {')) {
+        throw 'The Yazi installer did not preserve existing config while enabling the Git plugin.'
+    }
+    if (Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $gitPluginConfigDirectory) {
+        throw 'The Yazi Git plugin configuration was duplicated on rerun.'
+    }
     $initialKeymap = "[[mgr.prepend_keymap]]`non = [""c"", ""x""]`nrun = ""help""`n"
     [IO.File]::WriteAllText($keymapFixture, $initialKeymap)
     if (-not (Ensure-PDYaziCopyBashPathBinding -KeymapPath $keymapFixture)) {

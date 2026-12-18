@@ -1,4 +1,16 @@
 # Enter opens the per-file action menu. The PS1 rule includes psexe.
+# BEGIN terminal-setup managed git fetchers
+[[plugin.prepend_fetchers]]
+url = "*"
+run = "git"
+group = "git"
+
+[[plugin.prepend_fetchers]]
+url = "*/"
+run = "git"
+group = "git"
+# END terminal-setup managed git fetchers
+
 # BEGIN terminal-setup managed openers
 [opener]
 edit = [
