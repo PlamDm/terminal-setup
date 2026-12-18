@@ -106,6 +106,10 @@ try {
         $weztermContent.Contains("dofile(root .. '/config/wezterm/' .. config_name)")) `
         'The d_t profile does not select the matching private or native WezTerm config.'
     Assert ($weztermContent.Contains('devtools-console.bashrc')) 'The WezTerm profile does not use the generated startup file.'
+    Assert ($weztermContent.Contains("root .. '/bin/' .. group") -and
+        $weztermContent.Contains("table.concat(managed_bin_paths, ';')") -and
+        $weztermContent.Contains("'fzf'") -and $weztermContent.Contains("'rustifiedgit'")) `
+        'The d_t WezTerm profile does not add the managed fzf and RustifiedGit command directories to PATH.'
     $defaultWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'wezterm.lua'))
     $templateWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'templates\wezterm\wezterm.lua'))
     Assert ($defaultWeztermConfig.Contains('config.enable_kitty_graphics = false')) 'The installer default does not disable Kitty graphics.'
@@ -129,6 +133,9 @@ try {
         'The nested WezTerm launcher does not resolve the playground root.'
     Assert ($launcherContent.Contains('%PD_ROOT%\bin\copilot') -and $launcherContent.Contains('%PD_ROOT%\bin\git')) `
         'The d_t launcher PATH does not include tool-specific folders.'
+    Assert ($launcherContent.Contains('%PD_ROOT%\bin\fzf') -and
+        $launcherContent.Contains('%PD_ROOT%\bin\rustifiedgit')) `
+        'The d_t launcher PATH does not include the fzf and RustifiedGit folders.'
     Assert ($launcherContent -notmatch '(?i)%PD_ROOT%\\bin\\(?:code|vs_code)(?:;|")') `
         'The d_t launcher PATH includes the VS Code installation.'
     Assert ($launcherContent.Contains('%PD_ROOT%\install\wezterm\test\wezterm-gui.exe')) `
