@@ -209,7 +209,28 @@ local managed_bin_paths = {}
 for _, group in ipairs({ @@PD_BIN_GROUPS@@ }) do
   table.insert(managed_bin_paths, root .. '/bin/' .. group)
 end
+local function read_managed_executable_directory(name)
+  local file = io.open(root .. '/state/windows-commands.tsv', 'r')
+  if not file then return nil end
+  local executable
+  for line in file:lines() do
+    local command, path = line:match('^([^\t]+)\t([^\t]+)$')
+    if command == name then
+      executable = path:gsub('\\', '/')
+      break
+    end
+  end
+  file:close()
+  if not executable then return nil end
+  if not executable:match('^%a:/') and not executable:match('^/') then
+    executable = root .. '/' .. executable
+  end
+  return executable:match('^(.*)/[^/]+$')
+end
+local fzf_directory = read_managed_executable_directory('fzf')
+local fzf_executable_path = fzf_directory and (fzf_directory .. ';') or ''
 config.set_environment_variables.PATH =
+  fzf_executable_path ..
   devtools_root .. '/bin/package_manager/7zip;' ..
   msys2_root .. '/usr/bin;' .. msys2_root .. '/mingw64/bin;' ..
   root .. '/bin;' .. table.concat(managed_bin_paths, ';') .. ';' ..

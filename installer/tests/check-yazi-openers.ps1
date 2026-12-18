@@ -108,6 +108,26 @@ foreach ($required in @(
         throw "The Bash-path plugin is missing path conversion behavior: $required"
     }
 }
+$fzfPluginPath = Join-Path $repository 'templates\yazi\plugins\fzf.yazi\main.lua'
+if (-not (Test-Path -LiteralPath $fzfPluginPath -PathType Leaf)) {
+    throw 'The Yazi fzf plugin is missing.'
+}
+$fzfPlugin = [IO.File]::ReadAllText($fzfPluginPath)
+foreach ($required in @(
+    'local current_directory = ya.sync(function()',
+    'ui.hide()',
+    'Command("fzf")',
+    '--walker=file,dir,hidden',
+    '--print0',
+    ':stdin(Command.INHERIT)',
+    ':stdout(Command.PIPED)',
+    'child:wait_with_output()',
+    'ya.emit("reveal", { cwd:join(selected) })'
+)) {
+    if (-not $fzfPlugin.Contains($required)) {
+        throw "The Yazi fzf plugin is missing search behavior: $required"
+    }
+}
 $minimalOpeners = @('open', 'play', 'extract', 'reveal', 'explorer', 'vscode')
 $filteredConfig = Get-PDYaziFilteredConfig -Content $template -AvailableOpeners $minimalOpeners
 foreach ($line in $filteredConfig -split "`r?`n" | Where-Object { $_ -match '\buse\s*=\s*\[' }) {
@@ -166,7 +186,8 @@ foreach ($required in @(
     'templates\yazi\scripts\run-copilot.ps1',
     'templates\yazi\scripts\open-vscode.ps1',
     'templates\yazi\plugins\compare-menu.yazi\main.lua',
-    'templates\yazi\plugins\copy-bash-path.yazi\main.lua'
+    'templates\yazi\plugins\copy-bash-path.yazi\main.lua',
+    'templates\yazi\plugins\fzf.yazi\main.lua'
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $repository $required) -PathType Leaf)) {
         throw "The Yazi menu dependency is missing: $required"
@@ -218,10 +239,13 @@ if (-not $installerShell.Contains($installScript)) {
 if (-not $installerShell.Contains('rsgit-warm-commit-graph.ps1')) {
     throw 'The installer does not copy the background commit-graph worker into the managed tools bin.'
 }
-foreach ($required in @('open-copilot-tab.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi')) {
+foreach ($required in @('open-copilot-tab.ps1', 'run-copilot.ps1', 'open-vscode.ps1', 'compare-menu.yazi', 'copy-bash-path.yazi', 'fzf.yazi')) {
     if (-not $installerShell.Contains($required)) {
         throw "The Bash installer does not seed a Yazi dependency: $required"
     }
+}
+if (-not $installer.Contains('plugins\fzf.yazi')) {
+    throw 'The Windows installer does not seed the Yazi fzf plugin.'
 }
 
 $testRoot = Join-Path $env:TEMP ('yazi-rsgit-fh-' + [Guid]::NewGuid().ToString('N'))
@@ -328,10 +352,12 @@ try {
     $rustifiedGitLauncherDirectory = Join-Path $testBin 'rustifiedgit'
     $weztermLauncherDirectory = Join-Path $testBin 'wezterm'
     $copilotLauncherDirectory = Join-Path $testBin 'copilot'
+    $fzfLauncherDirectory = Join-Path $testRoot 'bin\fzf'
     [IO.Directory]::CreateDirectory($gitLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($rustifiedGitLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($weztermLauncherDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($copilotLauncherDirectory) | Out-Null
+    [IO.Directory]::CreateDirectory($fzfLauncherDirectory) | Out-Null
     $managedPathEntries = [Collections.Generic.List[string]]::new()
     $managedPathPrefix = ''
     for ($index = 0; $managedPathPrefix.Length -lt 2200; $index++) {
@@ -398,6 +424,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $copilotLauncherDirectory 'copilot.cmd'), $copilotStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $testBin 'notepad++.cmd'), $notepadStub, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $testBin 'code.cmd'), $vscodeStub, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $fzfLauncherDirectory 'fzf.cmd'), '@echo off', [Text.Encoding]::ASCII)
     $env:PD_PLAYGROUND_ROOT = $testRoot
     $env:WEZTERM_PANE = '4242'
     $env:YAZI_TEST_GIT_ARGS = $gitArgumentsFile
@@ -439,6 +466,21 @@ try {
         if ($availableOpener -notin $availableOpeners) {
             throw "An installed external opener was not detected: $availableOpener"
         }
+    }
+    if ('fzf_search' -in $availableOpeners) {
+        throw 'The Yazi fzf opener was advertised without its plugin.'
+    }
+    $fzfPluginDirectory = Join-Path $testRoot 'config\yazi\plugins\fzf.yazi'
+    [IO.Directory]::CreateDirectory($fzfPluginDirectory) | Out-Null
+    [IO.File]::Copy($fzfPluginPath, (Join-Path $fzfPluginDirectory 'main.lua'))
+    $availableOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    if ('fzf_search' -notin $availableOpeners) {
+        throw 'The Yazi fzf opener was not advertised when fzf and its plugin were available.'
+    }
+    Remove-Item -LiteralPath (Join-Path $fzfLauncherDirectory 'fzf.cmd') -Force
+    $availableOpeners = Get-PDYaziAvailableOpeners -PlaygroundRoot $testRoot
+    if ('fzf_search' -in $availableOpeners) {
+        throw 'The Yazi fzf opener was advertised without the fzf executable.'
     }
     $weztermLauncherPath = Join-Path $weztermLauncherDirectory 'wezterm.cmd'
     $disabledWezTermLauncherPath = $weztermLauncherPath + '.test-disabled'
