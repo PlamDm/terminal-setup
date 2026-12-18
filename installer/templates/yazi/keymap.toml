@@ -7,3 +7,30 @@ desc = "Choose action for the selected item"
 on = ["c", "b"]
 run = "plugin copy-bash-path"
 desc = "Copy Bash path"
+
+# BEGIN terminal-setup managed whatchanged keymaps
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "a" ]
+run = "plugin whatchanged"
+desc = "Toggle git changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "r" ]
+run = "plugin whatchanged refresh"
+desc = "Refresh git changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "v" ]
+run = "plugin whatchanged preview"
+desc = "Toggle diff / file content"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "s" ]
+run = "plugin whatchanged staged"
+desc = "Show staged changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "w" ]
+run = "plugin whatchanged unstaged"
+desc = "Show unstaged changes"
+# END terminal-setup managed whatchanged keymaps

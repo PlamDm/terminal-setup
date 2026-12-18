@@ -563,7 +563,7 @@ if pd_selected yazi; then
       esac
     fi
   done
-  for pd_config in init.lua keymap.toml yazi.toml; do
+  for pd_config in init.lua keymap.toml theme.toml yazi.toml; do
     if [ ! -e "$PD_ROOT/config/yazi/$pd_config" ]; then cp "$PD_DIR/yazi/$pd_config" "$PD_ROOT/config/yazi/$pd_config"; fi
   done
   pd_yazi_history_script="$PD_ROOT/config/yazi/scripts/open-rsgit-file-history.ps1"
@@ -583,7 +583,7 @@ if pd_selected yazi; then
       cp "$PD_DIR/templates/yazi/scripts/$pd_yazi_script" "$pd_yazi_script_destination"
     fi
   done
-  for pd_yazi_plugin in compare-menu.yazi copy-bash-path.yazi fzf.yazi; do
+  for pd_yazi_plugin in compare-menu.yazi copy-bash-path.yazi fzf.yazi whatchanged.yazi; do
     pd_yazi_plugin_source="$PD_DIR/templates/yazi/plugins/$pd_yazi_plugin"
     pd_yazi_plugin_destination="$PD_ROOT/config/yazi/plugins/$pd_yazi_plugin"
     if [ ! -e "$pd_yazi_plugin_destination" ] && [ ! -L "$pd_yazi_plugin_destination" ]; then
@@ -597,12 +597,61 @@ if pd_selected yazi; then
     [ ! -e "$pd_yazi_fzf_plugin_main" ] && [ ! -L "$pd_yazi_fzf_plugin_main" ]; then
     cp "$PD_DIR/templates/yazi/plugins/fzf.yazi/main.lua" "$pd_yazi_fzf_plugin_main"
   fi
+  pd_yazi_whatchanged_plugin_destination="$PD_ROOT/config/yazi/plugins/whatchanged.yazi"
+  pd_yazi_whatchanged_plugin_main="$pd_yazi_whatchanged_plugin_destination/main.lua"
+  pd_yazi_whatchanged_plugin_license="$pd_yazi_whatchanged_plugin_destination/LICENSE"
+  if [ -d "$pd_yazi_whatchanged_plugin_destination" ] && [ ! -L "$pd_yazi_whatchanged_plugin_destination" ]; then
+    if [ ! -e "$pd_yazi_whatchanged_plugin_main" ] && [ ! -L "$pd_yazi_whatchanged_plugin_main" ]; then
+      cp "$PD_DIR/templates/yazi/plugins/whatchanged.yazi/main.lua" "$pd_yazi_whatchanged_plugin_main"
+    fi
+    if [ ! -e "$pd_yazi_whatchanged_plugin_license" ] && [ ! -L "$pd_yazi_whatchanged_plugin_license" ]; then
+      cp "$PD_DIR/templates/yazi/plugins/whatchanged.yazi/LICENSE" "$pd_yazi_whatchanged_plugin_license"
+    fi
+  fi
+  [ -f "$pd_yazi_whatchanged_plugin_main" ] ||
+    die "The Yazi whatchanged plugin is missing: $pd_yazi_whatchanged_plugin_main."
   pd_yazi_keymap="$PD_ROOT/config/yazi/keymap.toml"
   if ! grep -Fq 'run = "plugin copy-bash-path"' "$pd_yazi_keymap"; then
     if grep -Eq '^[[:space:]]*on[[:space:]]*=[[:space:]]*\[[[:space:]]*"c"[[:space:]]*,[[:space:]]*"b"[[:space:]]*\][[:space:]]*$' "$pd_yazi_keymap"; then
       log "The Yazi c-b key is already assigned; the Bash-path copy binding was not added."
     else
       printf '\n[[mgr.prepend_keymap]]\non = ["c", "b"]\nrun = "plugin copy-bash-path"\ndesc = "Copy Bash path"\n' >> "$pd_yazi_keymap"
+    fi
+  fi
+  if ! grep -Fq '# BEGIN terminal-setup managed whatchanged keymaps' "$pd_yazi_keymap" &&
+    ! grep -Fq 'run = "plugin whatchanged' "$pd_yazi_keymap"; then
+    if grep -Fq '"<A-g>"' "$pd_yazi_keymap"; then
+      log "The Yazi Alt+g key is already assigned; whatchanged bindings were not added."
+    else
+      cat >> "$pd_yazi_keymap" <<'PD_YAZI_WHATCHANGED_KEYMAPS'
+
+# BEGIN terminal-setup managed whatchanged keymaps
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "a" ]
+run = "plugin whatchanged"
+desc = "Toggle git changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "r" ]
+run = "plugin whatchanged refresh"
+desc = "Refresh git changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "v" ]
+run = "plugin whatchanged preview"
+desc = "Toggle diff / file content"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "s" ]
+run = "plugin whatchanged staged"
+desc = "Show staged changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "w" ]
+run = "plugin whatchanged unstaged"
+desc = "Show unstaged changes"
+# END terminal-setup managed whatchanged keymaps
+PD_YAZI_WHATCHANGED_KEYMAPS
     fi
   fi
   pd_yazi_config="$PD_ROOT/config/yazi/yazi.toml"
@@ -622,6 +671,34 @@ group = "git"
 # END terminal-setup managed git fetchers
 PD_YAZI_GIT_FETCHERS
   fi
+  if ! grep -Fq '# BEGIN terminal-setup managed whatchanged previewers' "$pd_yazi_config" &&
+    ! grep -Fq 'run = "whatchanged"' "$pd_yazi_config"; then
+    pd_yazi_previewers_tmp="$(mktemp "${TMPDIR:-/tmp}/terminal-setup-yazi-previewers.XXXXXX")" ||
+      die 'Could not create a temporary Yazi previewer config.'
+    {
+      cat <<'PD_YAZI_WHATCHANGED_PREVIEWERS'
+# BEGIN terminal-setup managed whatchanged previewers
+[[plugin.prepend_previewers]]
+url = "search://*"
+run = "whatchanged"
+
+[[plugin.prepend_previewers]]
+url = "search://*/"
+run = "whatchanged"
+# END terminal-setup managed whatchanged previewers
+PD_YAZI_WHATCHANGED_PREVIEWERS
+      printf '\n'
+      cat "$pd_yazi_config"
+    } > "$pd_yazi_previewers_tmp" || {
+      rm -f -- "$pd_yazi_previewers_tmp"
+      die 'Could not prepare the Yazi whatchanged previewers.'
+    }
+    cat "$pd_yazi_previewers_tmp" > "$pd_yazi_config" || {
+      rm -f -- "$pd_yazi_previewers_tmp"
+      die 'Could not update the Yazi whatchanged previewers.'
+    }
+    rm -f -- "$pd_yazi_previewers_tmp"
+  fi
   pd_yazi_init="$PD_ROOT/config/yazi/init.lua"
   if ! grep -Fq 'require("git")' "$pd_yazi_init"; then
     cat >> "$pd_yazi_init" <<'PD_YAZI_GIT_INIT'
@@ -632,6 +709,15 @@ require("git"):setup {
 }
 -- END terminal-setup managed git plugin
 PD_YAZI_GIT_INIT
+  fi
+  if ! grep -Fq 'require("whatchanged")' "$pd_yazi_init" &&
+    ! grep -Fq "require('whatchanged')" "$pd_yazi_init"; then
+    cat >> "$pd_yazi_init" <<'PD_YAZI_WHATCHANGED_INIT'
+
+-- BEGIN terminal-setup managed whatchanged plugin
+require("whatchanged"):setup()
+-- END terminal-setup managed whatchanged plugin
+PD_YAZI_WHATCHANGED_INIT
   fi
   pd_yazi_graph_worker="$PD_ROOT/bin/rustifiedgit/rsgit-warm-commit-graph.ps1"
   pd_yazi_graph_legacy="$PD_ROOT/bin/rsgit-warm-commit-graph.ps1"

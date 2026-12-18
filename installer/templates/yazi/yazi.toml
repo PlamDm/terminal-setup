@@ -1,3 +1,13 @@
+# BEGIN terminal-setup managed whatchanged previewers
+[[plugin.prepend_previewers]]
+url = "search://*"
+run = "whatchanged"
+
+[[plugin.prepend_previewers]]
+url = "search://*/"
+run = "whatchanged"
+# END terminal-setup managed whatchanged previewers
+
 # Enter opens the per-file action menu. The PS1 rule includes psexe.
 # BEGIN terminal-setup managed git fetchers
 [[plugin.prepend_fetchers]]

@@ -286,6 +286,7 @@ function Copy-PDWindowsNativeConfiguration {
     foreach ($item in @(
         [pscustomobject]@{ Source = 'wezterm.lua'; Relative = 'wezterm\wezterm.lua' },
         [pscustomobject]@{ Source = 'yazi\init.lua'; Relative = 'yazi\init.lua' },
+        [pscustomobject]@{ Source = 'yazi\theme.toml'; Relative = 'yazi\theme.toml' },
         [pscustomobject]@{ Source = 'yazi\yazi.toml'; Relative = 'yazi\yazi.toml' },
         [pscustomobject]@{ Source = 'yazi\keymap.toml'; Relative = 'yazi\keymap.toml' }
     )) {
@@ -1184,6 +1185,35 @@ function Update-PDYaziMenu {
             [IO.File]::Copy($fzfPluginMainSource, $fzfPluginMainDestination)
         }
     }
+    $whatchangedPluginSource = Join-Path $templateRoot 'plugins\whatchanged.yazi'
+    $whatchangedPluginMainSource = Join-Path $whatchangedPluginSource 'main.lua'
+    $whatchangedPluginLicenseSource = Join-Path $whatchangedPluginSource 'LICENSE'
+    $whatchangedPluginDestination = Join-Path $configYazi 'plugins\whatchanged.yazi'
+    $whatchangedPluginMainDestination = Join-Path $whatchangedPluginDestination 'main.lua'
+    $whatchangedPluginLicenseDestination = Join-Path $whatchangedPluginDestination 'LICENSE'
+    foreach ($path in @($whatchangedPluginMainSource, $whatchangedPluginLicenseSource)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "The Yazi whatchanged plugin source is missing: $path"
+        }
+    }
+    if (-not (Test-Path -LiteralPath $whatchangedPluginDestination)) {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $whatchangedPluginDestination)) | Out-Null
+        Copy-Item -LiteralPath $whatchangedPluginSource -Destination $whatchangedPluginDestination -Recurse
+    } else {
+        $whatchangedPluginDestinationItem = Get-Item -LiteralPath $whatchangedPluginDestination -Force
+        if ($whatchangedPluginDestinationItem.PSIsContainer -and
+            -not ($whatchangedPluginDestinationItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            if (-not (Test-Path -LiteralPath $whatchangedPluginMainDestination)) {
+                [IO.File]::Copy($whatchangedPluginMainSource, $whatchangedPluginMainDestination)
+            }
+            if (-not (Test-Path -LiteralPath $whatchangedPluginLicenseDestination)) {
+                [IO.File]::Copy($whatchangedPluginLicenseSource, $whatchangedPluginLicenseDestination)
+            }
+        }
+    }
+    if (-not (Test-Path -LiteralPath $whatchangedPluginMainDestination -PathType Leaf)) {
+        throw "The Yazi whatchanged plugin is unavailable: $whatchangedPluginMainDestination"
+    }
     [void](Ensure-PDYaziCopyBashPathBinding -KeymapPath (Join-Path $configYazi 'keymap.toml'))
     $availableOpeners = @(Get-PDYaziAvailableOpeners -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot)
     $configPath = Join-Path $configYazi 'yazi.toml'
@@ -1191,6 +1221,7 @@ function Update-PDYaziMenu {
     [void](Update-PDYaziOpenersConfig -ConfigPath $configPath -TemplatePath $templatePath `
         -AvailableOpeners $availableOpeners)
     [void](Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $configYazi)
+    [void](Ensure-PDYaziWhatchangedPluginConfiguration -ConfigDirectory $configYazi)
     Write-Host '[playground] Updated the Yazi Enter menu for the installed tools.'
 }
 function Update-WezTermMsys2Config {

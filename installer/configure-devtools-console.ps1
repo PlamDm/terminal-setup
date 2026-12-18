@@ -229,8 +229,16 @@ local function read_managed_executable_directory(name)
 end
 local fzf_directory = read_managed_executable_directory('fzf')
 local fzf_executable_path = fzf_directory and (fzf_directory .. ';') or ''
+local devtools_git_directory = devtools_root .. '/bin/PortableGit/cmd'
+local devtools_git_path = ''
+local devtools_git_executable = io.open(devtools_git_directory .. '/git.exe', 'rb')
+if devtools_git_executable then
+  devtools_git_executable:close()
+  devtools_git_path = devtools_git_directory .. ';'
+end
 config.set_environment_variables.PATH =
   fzf_executable_path ..
+  devtools_git_path ..
   devtools_root .. '/bin/package_manager/7zip;' ..
   msys2_root .. '/usr/bin;' .. msys2_root .. '/mingw64/bin;' ..
   root .. '/bin;' .. table.concat(managed_bin_paths, ';') .. ';' ..
