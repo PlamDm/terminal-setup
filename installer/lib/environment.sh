@@ -343,7 +343,7 @@ EOF
 unalias yazi 2>/dev/null || :
 unset -f yazi 2>/dev/null || :
 yazi() {
-  local pd_yazi_cwd_file pd_yazi_native_cwd pd_yazi_status pd_yazi_system
+  local pd_yazi_cwd_file pd_yazi_native_cwd pd_yazi_status pd_yazi_system pd_yazi_executable
   if [ -z "${PD_PLAYGROUND_ROOT:-}" ]; then
     printf '%s\n' 'terminal-setup: activate the managed tools before using the Yazi shell integration.' >&2
     return 1
@@ -351,10 +351,12 @@ yazi() {
   pd_yazi_cwd_file="$(mktemp "$PD_PLAYGROUND_ROOT/tmp/yazi-cwd.XXXXXX")" || return 1
   pd_yazi_status=0
   pd_yazi_system="$(uname -s)"
-  case "$pd_yazi_system" in
-    MSYS*|MINGW*) command yazi "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$? ;;
-    *) command yazi "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$? ;;
-  esac
+  pd_yazi_executable="$PD_PLAYGROUND_ROOT/bin/yazi/yazi"
+  if [ -x "$pd_yazi_executable" ]; then
+    "$pd_yazi_executable" "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$?
+  else
+    command yazi "$@" --cwd-file "$pd_yazi_cwd_file" || pd_yazi_status=$?
+  fi
   if [ -s "$pd_yazi_cwd_file" ]; then
     IFS= read -r pd_yazi_native_cwd < "$pd_yazi_cwd_file" || :
     pd_yazi_native_cwd=${pd_yazi_native_cwd%$'\r'}

@@ -1852,6 +1852,68 @@ yazi || exit
             )
             self.assertEqual(cygpath_log.read_text().splitlines(), ["-u"])
 
+    def test_yazi_uses_managed_launcher_when_path_shadows_yazi(self):
+        with tempfile.TemporaryDirectory(prefix="pd-yazi-shadow-") as directory:
+            base = Path(directory)
+            playground = base / "managed tools root"
+            selected = playground / "selected directory"
+            shadow_bin = base / "shadow-bin"
+            selected.mkdir(parents=True)
+            shadow_bin.mkdir()
+            generate = 'set -eu; PD_ROOT=$1; PD_OS=macos; . "$2/lib/environment.sh"; pd_write_environment'
+            subprocess.run([BASH, "-c", generate, "check", shell_path(playground), shell_path(ROOT)], check=True)
+
+            managed_yazi = playground / "bin/yazi/yazi"
+            managed_yazi.parent.mkdir(parents=True)
+            managed_yazi.write_text(r'''#!/bin/sh
+printf 'managed\n' >> "$PD_TEST_YAZI_LOG"
+pd_cwd_file=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --cwd-file ] && [ "$#" -ge 2 ]; then
+    pd_cwd_file=$2
+    shift 2
+  else
+    shift
+  fi
+done
+[ -n "$pd_cwd_file" ] || exit 91
+printf '%s\n' "$PD_TEST_SELECTED_CWD" > "$pd_cwd_file"
+''')
+            managed_yazi.chmod(0o755)
+            shadow_yazi = shadow_bin / "yazi"
+            shadow_yazi.write_text(r'''#!/bin/sh
+printf 'shadow\n' >> "$PD_TEST_YAZI_LOG"
+exit 92
+''')
+            shadow_yazi.chmod(0o755)
+
+            script = r'''
+export MSYSTEM=MSYS2
+PATH="$PD_TEST_SHADOW_BIN:/usr/bin"
+export PATH
+. "$1" || exit
+cygpath() {
+  case "$1" in -u|-m) printf '%s\n' "$2" ;; *) return 64 ;; esac
+}
+uname() { printf 'MINGW64_NT\n'; }
+[ "$(type -P yazi)" = "$PD_TEST_SHADOW_YAZI" ] || exit 2
+yazi || exit
+[ "$PWD" = "$PD_TEST_SELECTED_CWD" ]
+'''
+            log = base / "yazi-launcher.log"
+            environment = dict(
+                os.environ,
+                PD_TEST_SELECTED_CWD=shell_path(selected),
+                PD_TEST_SHADOW_BIN=shell_path(shadow_bin),
+                PD_TEST_SHADOW_YAZI=shell_path(shadow_yazi),
+                PD_TEST_YAZI_LOG=shell_path(log),
+            )
+            subprocess.run(
+                [BASH, "-c", script, "check", shell_path(playground / "config/shell/env-extra.sh")],
+                env=environment, check=True,
+            )
+            self.assertEqual(log.read_text().splitlines(), ["managed"])
+
     def test_copilot_inline_images_are_disabled_in_seeded_settings(self):
         with tempfile.TemporaryDirectory(prefix="pd-copilot-settings-") as directory:
             playground = Path(directory) / "managed tools root"
