@@ -435,6 +435,56 @@ require("git"):setup {
     return ($fetchersChanged -or $initChanged)
 }
 
+function Ensure-PDYaziGitPlugin {
+    param(
+        [Parameter(Mandatory)][string] $ConfigDirectory,
+        [Parameter(Mandatory)][string] $YaExecutable,
+        [Parameter(Mandatory)][string] $CacheDirectory,
+        [Parameter(Mandatory)][string] $StateDirectory,
+        [switch] $Offline
+    )
+    $pluginDirectory = Join-Path $ConfigDirectory 'plugins\git.yazi'
+    $pluginMain = Join-Path $pluginDirectory 'main.lua'
+    if (Test-Path -LiteralPath $pluginMain -PathType Leaf) { return $false }
+    if (Test-Path -LiteralPath $pluginDirectory) {
+        throw "The Yazi Git plugin directory exists but is incomplete; refusing to overwrite it: $pluginDirectory"
+    }
+    if ($Offline) {
+        throw "The Yazi Git plugin is missing and cannot be installed in offline mode: $pluginMain"
+    }
+    if (-not (Test-Path -LiteralPath $YaExecutable -PathType Leaf)) {
+        throw "The Yazi package manager is missing: $YaExecutable"
+    }
+
+    $environmentNames = @('YAZI_CONFIG_HOME', 'YAZI_CACHE_HOME', 'YAZI_STATE_HOME')
+    $previousEnvironment = @{}
+    foreach ($name in $environmentNames) {
+        $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    $previousLocation = (Get-Location).Path
+    try {
+        [IO.Directory]::CreateDirectory($CacheDirectory) | Out-Null
+        [IO.Directory]::CreateDirectory($StateDirectory) | Out-Null
+        $env:YAZI_CONFIG_HOME = $ConfigDirectory
+        $env:YAZI_CACHE_HOME = $CacheDirectory
+        $env:YAZI_STATE_HOME = $StateDirectory
+        Set-Location -LiteralPath $ConfigDirectory
+        & $YaExecutable pkg add yazi-rs/plugins:git
+        if ($LASTEXITCODE -ne 0) {
+            throw "The Yazi Git plugin installation failed with exit code $LASTEXITCODE."
+        }
+    } finally {
+        Set-Location -LiteralPath $previousLocation
+        foreach ($name in $environmentNames) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+        }
+    }
+    if (-not (Test-Path -LiteralPath $pluginMain -PathType Leaf)) {
+        throw "The Yazi Git plugin package did not provide its entry point: $pluginMain"
+    }
+    return $true
+}
+
 function Ensure-PDYaziWhatchangedPluginConfiguration {
     param([Parameter(Mandatory)][string] $ConfigDirectory)
     $previewersPath = Join-Path $ConfigDirectory 'yazi.toml'

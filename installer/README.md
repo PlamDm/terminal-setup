@@ -222,10 +222,12 @@ system packages, kernel settings or sandbox permissions.
 
 ## Locked packages and corporate HTTPS
 
-Except for Unix RustifiedGit source builds, normal installation does not
-resolve `latest`, refresh a rolling package repository, or run an upstream
-delegated installer. Locked inputs are recorded with exact URLs, versions and
-SHA-256:
+Except for Unix RustifiedGit source builds and Yazi's official Git plugin,
+normal installation does not resolve `latest`, refresh a rolling package
+repository, or run an upstream delegated installer. The first Yazi setup uses
+Yazi's package manager to install `git.yazi`; it records the resolved revision
+and hash in `config/yazi/package.toml`. Locked installer inputs are recorded
+with exact URLs, versions and SHA-256:
 
 | Lock | Contents |
 | --- | --- |
@@ -279,6 +281,9 @@ bash /path/personal-tools/installer/install.sh --root /path/target --package-dir
 Archive names are `SHA256-URL_basename`. Every reused or imported archive is
 verified. A missing or corrupt archive fails, rather than falling back to the
 network in offline mode. Include all dependencies for the selected tools.
+The Yazi Git plugin is not part of the archive bundle. An offline Yazi install
+requires an existing complete `config/yazi/plugins/git.yazi` plugin; if it is
+missing, the installer fails instead of contacting the network.
 Unix RustifiedGit source builds still
 cannot be captured in a locked download-only bundle because `main` moves. An
 offline Unix RustifiedGit installation requires an existing local clone with

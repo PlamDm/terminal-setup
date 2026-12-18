@@ -9,6 +9,7 @@ $initTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\in
 $themeSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\theme.toml'))
 $themeTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\theme.toml'))
 $installerShell = [IO.File]::ReadAllText((Join-Path $repository 'install.sh'))
+$yaziOpeners = [IO.File]::ReadAllText((Join-Path $repository 'lib\yazi-openers.ps1'))
 $environment = [IO.File]::ReadAllText((Join-Path $repository 'lib\environment.sh'))
 $installer = [IO.File]::ReadAllText((Join-Path $repository 'install.ps1'))
 $configHelper = [IO.File]::ReadAllText((Join-Path $repository 'set-yazi-config-home.cmd'))
@@ -344,6 +345,13 @@ if (-not $installer.Contains('plugins\whatchanged.yazi') -or
     -not $installer.Contains('Ensure-PDYaziWhatchangedPluginConfiguration')) {
     throw 'The Windows installer does not seed and configure the Yazi whatchanged plugin.'
 }
+if (-not $installer.Contains('Ensure-PDYaziGitPlugin -ConfigDirectory') -or
+    -not $yaziOpeners.Contains('yazi-rs/plugins:git') -or
+    -not $installerShell.Contains('pd_install_yazi_git_plugin') -or
+    -not $installerShell.Contains('yazi-rs/plugins:git') -or
+    -not $installerShell.Contains('cannot be installed in offline mode')) {
+    throw 'The Windows and Unix installers do not install the Yazi Git plugin.'
+}
 foreach ($required in @('PD_YAZI_GIT_FETCHERS', 'PD_YAZI_GIT_INIT')) {
     if (-not $installerShell.Contains($required)) {
         throw "The Bash installer does not integrate the Yazi Git plugin: $required"
@@ -417,6 +425,60 @@ try {
     }
     if (Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $gitPluginConfigDirectory) {
         throw 'The Yazi Git plugin configuration was duplicated on rerun.'
+    }
+    $fakeYa = Join-Path $testRoot 'fake-ya.cmd'
+    $fakeYaContent = @'
+@echo off
+if /I not "%~1"=="pkg" exit /b 31
+if /I not "%~2"=="add" exit /b 32
+if not "%~3"=="yazi-rs/plugins:git" exit /b 33
+if not exist "%YAZI_CONFIG_HOME%\plugins\git.yazi" mkdir "%YAZI_CONFIG_HOME%\plugins\git.yazi"
+> "%YAZI_CONFIG_HOME%\plugins\git.yazi\main.lua" echo return {}
+exit /b 0
+'@
+    [IO.File]::WriteAllText($fakeYa, $fakeYaContent, [Text.Encoding]::ASCII)
+    $previousYaziConfigHome = $env:YAZI_CONFIG_HOME
+    $testYaziCache = Join-Path $testRoot 'cache\yazi'
+    $testYaziState = Join-Path $testRoot 'state\yazi'
+    if (-not (Ensure-PDYaziGitPlugin -ConfigDirectory $gitPluginConfigDirectory `
+        -YaExecutable $fakeYa -CacheDirectory $testYaziCache -StateDirectory $testYaziState)) {
+        throw 'The Yazi installer did not install a missing Git plugin.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $gitPluginConfigDirectory 'plugins\git.yazi\main.lua') -PathType Leaf) -or
+        $env:YAZI_CONFIG_HOME -cne $previousYaziConfigHome) {
+        throw 'The Yazi Git plugin installation did not preserve the active config environment.'
+    }
+    if (Ensure-PDYaziGitPlugin -ConfigDirectory $gitPluginConfigDirectory `
+        -YaExecutable $fakeYa -CacheDirectory $testYaziCache -StateDirectory $testYaziState -Offline) {
+        throw 'An already installed Yazi Git plugin was not preserved.'
+    }
+    $offlineGitPluginConfig = Join-Path $testRoot 'offline-git-plugin-config'
+    [IO.Directory]::CreateDirectory($offlineGitPluginConfig) | Out-Null
+    $offlineGitPluginFailed = $false
+    try {
+        [void](Ensure-PDYaziGitPlugin -ConfigDirectory $offlineGitPluginConfig `
+            -YaExecutable $fakeYa -CacheDirectory $testYaziCache -StateDirectory $testYaziState -Offline)
+    } catch {
+        $offlineGitPluginFailed = $_.Exception.Message.Contains('offline mode')
+    }
+    if (-not $offlineGitPluginFailed) {
+        throw 'The Yazi Git plugin installer did not fail clearly for a missing offline dependency.'
+    }
+    $partialGitPluginConfig = Join-Path $testRoot 'partial-git-plugin-config'
+    $partialGitPluginDirectory = Join-Path $partialGitPluginConfig 'plugins\git.yazi'
+    [IO.Directory]::CreateDirectory($partialGitPluginDirectory) | Out-Null
+    $partialGitPluginFile = Join-Path $partialGitPluginDirectory 'local-edit.lua'
+    [IO.File]::WriteAllText($partialGitPluginFile, '-- preserve local content')
+    $partialGitPluginFailed = $false
+    try {
+        [void](Ensure-PDYaziGitPlugin -ConfigDirectory $partialGitPluginConfig `
+            -YaExecutable $fakeYa -CacheDirectory $testYaziCache -StateDirectory $testYaziState)
+    } catch {
+        $partialGitPluginFailed = $_.Exception.Message.Contains('refusing to overwrite')
+    }
+    if (-not $partialGitPluginFailed -or
+        [IO.File]::ReadAllText($partialGitPluginFile) -cne '-- preserve local content') {
+        throw 'The Yazi Git plugin installer overwrote an incomplete local plugin directory.'
     }
     $whatchangedConfigDirectory = Join-Path $testRoot 'whatchanged-plugin-config'
     $whatchangedPluginDirectory = Join-Path $whatchangedConfigDirectory 'plugins\whatchanged.yazi'

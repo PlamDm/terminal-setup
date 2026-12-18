@@ -1221,6 +1221,9 @@ function Update-PDYaziMenu {
     $templatePath = Join-Path $templateRoot 'yazi.toml'
     [void](Update-PDYaziOpenersConfig -ConfigPath $configPath -TemplatePath $templatePath `
         -AvailableOpeners $availableOpeners)
+    [void](Ensure-PDYaziGitPlugin -ConfigDirectory $configYazi -YaExecutable $env:PD_YA_EXE `
+        -CacheDirectory (Join-Path $PlaygroundRoot 'cache\yazi') `
+        -StateDirectory (Join-Path $PlaygroundRoot 'state\yazi') -Offline:$Offline)
     [void](Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $configYazi)
     [void](Ensure-PDYaziWhatchangedPluginConfiguration -ConfigDirectory $configYazi)
     Write-Host '[playground] Updated the Yazi Enter menu for the installed tools.'

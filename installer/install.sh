@@ -548,6 +548,41 @@ if pd_selected wezterm && [ "$PD_OS" = windows ]; then
   register_command wezterm "$PD_WEZTERM"
 fi
 if pd_selected yazi; then
+  pd_install_yazi_git_plugin() {
+    local pd_plugin_directory="$PD_ROOT/config/yazi/plugins/git.yazi"
+    local pd_plugin_main="$pd_plugin_directory/main.lua"
+    [ -f "$pd_plugin_main" ] && return 0
+    [ ! -e "$pd_plugin_directory" ] && [ ! -L "$pd_plugin_directory" ] ||
+      die "The Yazi Git plugin directory exists but is incomplete; refusing to overwrite it: $pd_plugin_directory."
+    [ "$PD_OFFLINE" -ne 1 ] ||
+      die "The Yazi Git plugin is missing and cannot be installed in offline mode: $pd_plugin_main."
+    local pd_ya="$PD_TOOL_BIN/ya"
+    local pd_yazi_config_home="$PD_ROOT/config/yazi"
+    local pd_yazi_cache_home="$PD_ROOT/cache/yazi"
+    local pd_yazi_state_home="$PD_ROOT/state/yazi"
+    if [ "$PD_OS" = windows ]; then
+      pd_ya="$PD_YA"
+      pd_yazi_config_home="$(cygpath -m "$pd_yazi_config_home")" ||
+        die 'Could not resolve the Yazi configuration path.'
+      pd_yazi_cache_home="$(cygpath -m "$pd_yazi_cache_home")" ||
+        die 'Could not resolve the Yazi cache path.'
+      pd_yazi_state_home="$(cygpath -m "$pd_yazi_state_home")" ||
+        die 'Could not resolve the Yazi state path.'
+    fi
+    [ -x "$pd_ya" ] || die "The Yazi package manager is missing: $pd_ya."
+    mkdir -p "$PD_ROOT/config/yazi" "$PD_ROOT/cache/yazi" "$PD_ROOT/state/yazi" ||
+      die 'Could not create the Yazi configuration, cache and state directories.'
+    (
+      cd "$PD_ROOT/config/yazi"
+      YAZI_CONFIG_HOME="$pd_yazi_config_home" \
+        YAZI_CACHE_HOME="$pd_yazi_cache_home" \
+        YAZI_STATE_HOME="$pd_yazi_state_home" \
+        "$pd_ya" pkg add yazi-rs/plugins:git
+    ) || die 'The Yazi Git plugin could not be installed.'
+    [ -f "$pd_plugin_main" ] ||
+      die "The Yazi Git plugin package did not provide its entry point: $pd_plugin_main."
+  }
+  pd_install_yazi_git_plugin
   if [ "$PD_OS" = windows ] && [ ! -x "$PD_TOOL_BIN/7z.exe" ] && [ ! -x "$PD_TOOL_BIN/7zz.exe" ]; then
     log "Skipping optional Yazi archive preview; 7-Zip is unavailable in this MSYS2 runtime."
   fi
