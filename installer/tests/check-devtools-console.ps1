@@ -33,6 +33,7 @@ try {
         (Join-Path $PlaygroundRoot 'config\wezterm'),
         (Join-Path $PlaygroundRoot 'bin'),
         (Join-Path $DevToolsRoot 'bin\MSYS2Portable\App\msys64\usr\bin'),
+        (Join-Path $DevToolsRoot 'bin\PortableGit\cmd'),
         (Join-Path $userHome '.cmn')
     )) {
         [IO.Directory]::CreateDirectory($directory) | Out-Null
@@ -46,6 +47,7 @@ try {
     [IO.File]::WriteAllText(
         (Join-Path $DevToolsRoot 'bin\MSYS2Portable\App\msys64\usr\bin\bash.exe'), ''
     )
+    [IO.File]::WriteAllText((Join-Path $DevToolsRoot 'bin\PortableGit\cmd\git.exe'), '')
     [IO.File]::WriteAllText((Join-Path $userHome '.bashrc'), '# d_t bashrc')
     [IO.File]::WriteAllText((Join-Path $userHome '.bash_profile'), 'test -f ~/.bashrc && . ~/.bashrc')
     [IO.File]::WriteAllText((Join-Path $userHome 'console.bat'), '@echo off')
@@ -118,6 +120,11 @@ try {
         $weztermContent.Contains("local fzf_executable_path = fzf_directory and (fzf_directory .. ';') or ''") -and
         $weztermContent.Contains('  fzf_executable_path ..')) `
         'The d_t WezTerm profile does not add the native fzf executable directory to PATH.'
+    Assert ($weztermContent.Contains("local devtools_git_directory = devtools_root .. '/bin/PortableGit/cmd'") -and
+        $weztermContent.Contains("io.open(devtools_git_directory .. '/git.exe', 'rb')") -and
+        $weztermContent.Contains('local devtools_git_path =') -and
+        $weztermContent.Contains('  devtools_git_path ..')) `
+        'The d_t WezTerm profile does not add its native Git executable directory to PATH.'
     $defaultWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'wezterm.lua'))
     $templateWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'templates\wezterm\wezterm.lua'))
     Assert ($defaultWeztermConfig.Contains('config.enable_kitty_graphics = false')) 'The installer default does not disable Kitty graphics.'

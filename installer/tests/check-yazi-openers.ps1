@@ -49,6 +49,10 @@ foreach ($config in @($source, $template)) {
         'mime = "text/*"',
         'open_offset = [0, 1, 80, 24]',
         'ya emit plugin fzf',
+        '# BEGIN terminal-setup managed whatchanged previewers',
+        'url = "search://*"',
+        'url = "search://*/"',
+        'run = "whatchanged"',
         "run = 'vscode-yazi.cmd %s'"
     )) {
         if (-not $config.Contains($required)) { throw "Missing Yazi menu configuration: $required" }
@@ -106,6 +110,12 @@ foreach ($required in @(
 foreach ($required in @('require("git"):setup {', 'order = 1500')) {
     if (-not $initSource.Contains($required)) { throw "The Yazi Git plugin setup is missing: $required" }
 }
+foreach ($required in @(
+    'require("whatchanged"):setup()',
+    '-- BEGIN terminal-setup managed whatchanged plugin'
+)) {
+    if (-not $initSource.Contains($required)) { throw "The Yazi whatchanged plugin setup is missing: $required" }
+}
 foreach ($required in @('unstaged_sign = "M"', 'staged_sign = "M"', 'deleted_sign = "D"')) {
     if (-not $themeSource.Contains($required)) { throw "The Yazi Git status sign is missing: $required" }
 }
@@ -120,8 +130,22 @@ if (-not $installerWindows.Contains("Source = 'yazi\init.lua'; Relative = 'yazi\
 $keymapSource = [IO.File]::ReadAllText((Join-Path $repository 'yazi\keymap.toml'))
 $keymapTemplate = [IO.File]::ReadAllText((Join-Path $repository 'templates\yazi\keymap.toml'))
 if ($keymapSource -cne $keymapTemplate) { throw 'The Yazi source and template keymaps differ.' }
-foreach ($required in @('on = ["c", "b"]', 'run = "plugin copy-bash-path"', 'desc = "Copy Bash path"')) {
-    if (-not $keymapSource.Contains($required)) { throw "The Yazi Bash-path keymap is missing: $required" }
+foreach ($required in @(
+    'on = ["c", "b"]',
+    'run = "plugin copy-bash-path"',
+    'desc = "Copy Bash path"',
+    'on = [ "<A-g>", "a" ]',
+    'run = "plugin whatchanged"',
+    'on = [ "<A-g>", "r" ]',
+    'run = "plugin whatchanged refresh"',
+    'on = [ "<A-g>", "v" ]',
+    'run = "plugin whatchanged preview"',
+    'on = [ "<A-g>", "s" ]',
+    'run = "plugin whatchanged staged"',
+    'on = [ "<A-g>", "w" ]',
+    'run = "plugin whatchanged unstaged"'
+)) {
+    if (-not $keymapSource.Contains($required)) { throw "The Yazi keymap is missing: $required" }
 }
 $copyBashPathPlugin = [IO.File]::ReadAllText(
     (Join-Path $repository 'templates\yazi\plugins\copy-bash-path.yazi\main.lua')
@@ -155,6 +179,19 @@ foreach ($required in @(
     if (-not $fzfPlugin.Contains($required)) {
         throw "The Yazi fzf plugin is missing search behavior: $required"
     }
+}
+$whatchangedPluginPath = Join-Path $repository 'templates\yazi\plugins\whatchanged.yazi\main.lua'
+$whatchangedLicensePath = Join-Path $repository 'templates\yazi\plugins\whatchanged.yazi\LICENSE'
+if (-not (Test-Path -LiteralPath $whatchangedPluginPath -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $whatchangedLicensePath -PathType Leaf)) {
+    throw 'The Yazi whatchanged plugin or its license is missing.'
+}
+$whatchangedPlugin = [IO.File]::ReadAllText($whatchangedPluginPath)
+$whatchangedLicense = [IO.File]::ReadAllText($whatchangedLicensePath)
+if (-not $whatchangedPlugin.Contains('Command("git")') -or
+    -not $whatchangedLicense.Contains('MIT License') -or
+    -not $whatchangedLicense.Contains('Copyright (c) 2026 WhoSowSee')) {
+    throw 'The Yazi whatchanged plugin is missing its Git integration or upstream MIT license.'
 }
 $minimalOpeners = @('open', 'play', 'extract', 'reveal', 'explorer', 'vscode')
 $filteredConfig = Get-PDYaziFilteredConfig -Content $template -AvailableOpeners $minimalOpeners
@@ -215,7 +252,9 @@ foreach ($required in @(
     'templates\yazi\scripts\open-vscode.ps1',
     'templates\yazi\plugins\compare-menu.yazi\main.lua',
     'templates\yazi\plugins\copy-bash-path.yazi\main.lua',
-    'templates\yazi\plugins\fzf.yazi\main.lua'
+    'templates\yazi\plugins\fzf.yazi\main.lua',
+    'templates\yazi\plugins\whatchanged.yazi\main.lua',
+    'templates\yazi\plugins\whatchanged.yazi\LICENSE'
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $repository $required) -PathType Leaf)) {
         throw "The Yazi menu dependency is missing: $required"
@@ -274,6 +313,20 @@ foreach ($required in @('open-copilot-tab.ps1', 'run-copilot.ps1', 'open-vscode.
 }
 if (-not $installer.Contains('plugins\fzf.yazi')) {
     throw 'The Windows installer does not seed the Yazi fzf plugin.'
+}
+foreach ($required in @(
+    'whatchanged.yazi',
+    'PD_YAZI_WHATCHANGED_KEYMAPS',
+    'PD_YAZI_WHATCHANGED_PREVIEWERS',
+    'PD_YAZI_WHATCHANGED_INIT'
+)) {
+    if (-not $installerShell.Contains($required)) {
+        throw "The Bash installer does not integrate the Yazi whatchanged plugin: $required"
+    }
+}
+if (-not $installer.Contains('plugins\whatchanged.yazi') -or
+    -not $installer.Contains('Ensure-PDYaziWhatchangedPluginConfiguration')) {
+    throw 'The Windows installer does not seed and configure the Yazi whatchanged plugin.'
 }
 foreach ($required in @('PD_YAZI_GIT_FETCHERS', 'PD_YAZI_GIT_INIT')) {
     if (-not $installerShell.Contains($required)) {
@@ -347,6 +400,66 @@ try {
     }
     if (Ensure-PDYaziGitPluginConfiguration -ConfigDirectory $gitPluginConfigDirectory) {
         throw 'The Yazi Git plugin configuration was duplicated on rerun.'
+    }
+    $whatchangedConfigDirectory = Join-Path $testRoot 'whatchanged-plugin-config'
+    $whatchangedPluginDirectory = Join-Path $whatchangedConfigDirectory 'plugins\whatchanged.yazi'
+    [IO.Directory]::CreateDirectory($whatchangedPluginDirectory) | Out-Null
+    Copy-Item -LiteralPath $whatchangedPluginPath `
+        -Destination (Join-Path $whatchangedPluginDirectory 'main.lua')
+    $whatchangedConfigPath = Join-Path $whatchangedConfigDirectory 'yazi.toml'
+    $whatchangedInitPath = Join-Path $whatchangedConfigDirectory 'init.lua'
+    $whatchangedKeymapPath = Join-Path $whatchangedConfigDirectory 'keymap.toml'
+    $whatchangedConfigSeed = [regex]::Replace(
+        $source,
+        '(?ms)^# BEGIN terminal-setup managed whatchanged previewers\r?\n.*?^# END terminal-setup managed whatchanged previewers\r?\n?',
+        ''
+    )
+    $whatchangedInitSeed = [regex]::Replace(
+        $initSource,
+        '(?ms)^-- BEGIN terminal-setup managed whatchanged plugin\r?\n.*?^-- END terminal-setup managed whatchanged plugin\r?\n?',
+        ''
+    )
+    $whatchangedKeymapSeed = [regex]::Replace(
+        $keymapSource,
+        '(?ms)^# BEGIN terminal-setup managed whatchanged keymaps\r?\n.*?^# END terminal-setup managed whatchanged keymaps\r?\n?',
+        ''
+    )
+    [IO.File]::WriteAllText($whatchangedConfigPath, "# Preserve user config`n" + $whatchangedConfigSeed)
+    [IO.File]::WriteAllText($whatchangedInitPath, "-- preserve user init`n" + $whatchangedInitSeed)
+    [IO.File]::WriteAllText($whatchangedKeymapPath, "# Preserve user keymap`n" + $whatchangedKeymapSeed)
+    if (-not (Ensure-PDYaziWhatchangedPluginConfiguration -ConfigDirectory $whatchangedConfigDirectory)) {
+        throw 'The Yazi installer did not configure the whatchanged plugin.'
+    }
+    $whatchangedConfigText = [IO.File]::ReadAllText($whatchangedConfigPath)
+    $whatchangedInitText = [IO.File]::ReadAllText($whatchangedInitPath)
+    $whatchangedKeymapText = [IO.File]::ReadAllText($whatchangedKeymapPath)
+    if (-not $whatchangedConfigText.StartsWith('# BEGIN terminal-setup managed whatchanged previewers') -or
+        -not $whatchangedConfigText.Contains('# Preserve user config') -or
+        -not $whatchangedConfigText.Contains('run = "git"') -or
+        -not $whatchangedInitText.Contains('-- preserve user init') -or
+        -not $whatchangedInitText.Contains('require("git"):setup {') -or
+        -not $whatchangedInitText.Contains('require("whatchanged"):setup()') -or
+        -not $whatchangedKeymapText.Contains('# Preserve user keymap') -or
+        -not $whatchangedKeymapText.Contains('run = "plugin copy-bash-path"') -or
+        -not $whatchangedKeymapText.Contains('run = "plugin whatchanged unstaged"')) {
+        throw 'The Yazi installer did not preserve existing config while enabling whatchanged.'
+    }
+    if (Ensure-PDYaziWhatchangedPluginConfiguration -ConfigDirectory $whatchangedConfigDirectory) {
+        throw 'The Yazi whatchanged configuration was duplicated on rerun.'
+    }
+    $conflictingWhatchangedDirectory = Join-Path $testRoot 'whatchanged-conflict-config'
+    $conflictingWhatchangedPluginDirectory = Join-Path $conflictingWhatchangedDirectory 'plugins\whatchanged.yazi'
+    [IO.Directory]::CreateDirectory($conflictingWhatchangedPluginDirectory) | Out-Null
+    Copy-Item -LiteralPath $whatchangedPluginPath `
+        -Destination (Join-Path $conflictingWhatchangedPluginDirectory 'main.lua')
+    [IO.File]::WriteAllText((Join-Path $conflictingWhatchangedDirectory 'yazi.toml'), "[mgr]`n")
+    [IO.File]::WriteAllText((Join-Path $conflictingWhatchangedDirectory 'init.lua'), "-- user init`n")
+    $conflictingWhatchangedKeymap = "[[mgr.prepend_keymap]]`non = [""<A-g>"", ""a""]`nrun = ""custom""`n"
+    $conflictingWhatchangedKeymapPath = Join-Path $conflictingWhatchangedDirectory 'keymap.toml'
+    [IO.File]::WriteAllText($conflictingWhatchangedKeymapPath, $conflictingWhatchangedKeymap)
+    [void](Ensure-PDYaziWhatchangedPluginConfiguration -ConfigDirectory $conflictingWhatchangedDirectory)
+    if ([IO.File]::ReadAllText($conflictingWhatchangedKeymapPath) -cne $conflictingWhatchangedKeymap) {
+        throw 'The Yazi installer overwrote a user-assigned Alt+g key binding.'
     }
     $initialKeymap = "[[mgr.prepend_keymap]]`non = [""c"", ""x""]`nrun = ""help""`n"
     [IO.File]::WriteAllText($keymapFixture, $initialKeymap)

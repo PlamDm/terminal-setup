@@ -428,3 +428,128 @@ require("git"):setup {
     }
     return ($fetchersChanged -or $initChanged)
 }
+
+function Ensure-PDYaziWhatchangedPluginConfiguration {
+    param([Parameter(Mandatory)][string] $ConfigDirectory)
+    $previewersPath = Join-Path $ConfigDirectory 'yazi.toml'
+    $initPath = Join-Path $ConfigDirectory 'init.lua'
+    $keymapPath = Join-Path $ConfigDirectory 'keymap.toml'
+    $pluginMainPath = Join-Path $ConfigDirectory 'plugins\whatchanged.yazi\main.lua'
+    foreach ($path in @($previewersPath, $initPath, $keymapPath, $pluginMainPath)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "The Yazi whatchanged plugin dependency was not found: $path"
+        }
+    }
+
+    $previewerBlock = @'
+# BEGIN terminal-setup managed whatchanged previewers
+[[plugin.prepend_previewers]]
+url = "search://*"
+run = "whatchanged"
+
+[[plugin.prepend_previewers]]
+url = "search://*/"
+run = "whatchanged"
+# END terminal-setup managed whatchanged previewers
+'@
+    $previewerContent = [IO.File]::ReadAllText($previewersPath)
+    $previewerNewline = if ($previewerContent.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $previewerBlock = [regex]::Replace($previewerBlock, "`r?`n", $previewerNewline)
+    $previewerPattern = '(?ms)^# BEGIN terminal-setup managed whatchanged previewers\r?\n.*?^# END terminal-setup managed whatchanged previewers\r?\n?'
+    $managedPreviewers = [regex]::Match($previewerContent, $previewerPattern)
+    if ($managedPreviewers.Success) {
+        $updatedPreviewers = $previewerContent.Substring(0, $managedPreviewers.Index) + $previewerBlock +
+            $previewerNewline + $previewerContent.Substring($managedPreviewers.Index + $managedPreviewers.Length)
+    } elseif ($previewerContent -notmatch '(?m)^\s*run\s*=\s*["'']whatchanged["'']\s*$') {
+        $updatedPreviewers = $previewerBlock + $previewerNewline + $previewerContent
+    } else {
+        $updatedPreviewers = $previewerContent
+    }
+    $previewersChanged = $updatedPreviewers -cne $previewerContent
+    if ($previewersChanged) {
+        [IO.File]::WriteAllText($previewersPath, $updatedPreviewers, [Text.UTF8Encoding]::new($false))
+    }
+
+    $initContent = [IO.File]::ReadAllText($initPath)
+    $initBlock = @'
+-- BEGIN terminal-setup managed whatchanged plugin
+require("whatchanged"):setup()
+-- END terminal-setup managed whatchanged plugin
+'@
+    $initNewline = if ($initContent.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $initBlock = [regex]::Replace($initBlock, "`r?`n", $initNewline)
+    $initPattern = '(?ms)^-- BEGIN terminal-setup managed whatchanged plugin\r?\n.*?^-- END terminal-setup managed whatchanged plugin\r?\n?'
+    $managedInit = [regex]::Match($initContent, $initPattern)
+    if ($managedInit.Success) {
+        $updatedInit = $initContent.Substring(0, $managedInit.Index) + $initBlock +
+            $initNewline + $initContent.Substring($managedInit.Index + $managedInit.Length)
+    } elseif ($initContent -notmatch 'require\(["'']whatchanged["'']\)\s*:\s*setup') {
+        if (-not $initContent.EndsWith("`n") -and -not $initContent.EndsWith("`r")) {
+            $initContent += $initNewline
+        }
+        $updatedInit = $initContent + $initNewline + $initBlock + $initNewline
+    } else {
+        $updatedInit = $initContent
+    }
+    $initChanged = $updatedInit -cne $initContent
+    if ($initChanged) {
+        [IO.File]::WriteAllText($initPath, $updatedInit, [Text.UTF8Encoding]::new($false))
+    }
+
+    $keymapContent = [IO.File]::ReadAllText($keymapPath)
+    $keymapBlock = @'
+# BEGIN terminal-setup managed whatchanged keymaps
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "a" ]
+run = "plugin whatchanged"
+desc = "Toggle git changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "r" ]
+run = "plugin whatchanged refresh"
+desc = "Refresh git changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "v" ]
+run = "plugin whatchanged preview"
+desc = "Toggle diff / file content"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "s" ]
+run = "plugin whatchanged staged"
+desc = "Show staged changes"
+
+[[mgr.prepend_keymap]]
+on = [ "<A-g>", "w" ]
+run = "plugin whatchanged unstaged"
+desc = "Show unstaged changes"
+# END terminal-setup managed whatchanged keymaps
+'@
+    $keymapNewline = if ($keymapContent.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $keymapBlock = [regex]::Replace($keymapBlock, "`r?`n", $keymapNewline)
+    $keymapPattern = '(?ms)^# BEGIN terminal-setup managed whatchanged keymaps\r?\n.*?^# END terminal-setup managed whatchanged keymaps\r?\n?'
+    $managedKeymaps = [regex]::Match($keymapContent, $keymapPattern)
+    if ($managedKeymaps.Success) {
+        $updatedKeymap = $keymapContent.Substring(0, $managedKeymaps.Index) + $keymapBlock +
+            $keymapNewline + $keymapContent.Substring($managedKeymaps.Index + $managedKeymaps.Length)
+    } elseif ($keymapContent -match '(?m)^\s*run\s*=\s*["'']plugin whatchanged(?:\s|["''])') {
+        $updatedKeymap = $keymapContent
+    } elseif ($keymapContent -match '(?m)^\s*on\s*=\s*(?:\[[^\r\n]*["'']<A-g>["''][^\r\n]*\]|["'']<A-g>["''])') {
+        Write-Warning "The Yazi Alt+g key is already assigned; whatchanged bindings were not added to $keymapPath."
+        $updatedKeymap = $keymapContent
+    } else {
+        if ($keymapContent.Length -eq 0) {
+            $updatedKeymap = $keymapBlock + $keymapNewline
+        } else {
+            if (-not $keymapContent.EndsWith("`n") -and -not $keymapContent.EndsWith("`r")) {
+                $keymapContent += $keymapNewline
+            }
+            $updatedKeymap = $keymapContent + $keymapNewline + $keymapBlock + $keymapNewline
+        }
+    }
+    $keymapsChanged = $updatedKeymap -cne $keymapContent
+    if ($keymapsChanged) {
+        [IO.File]::WriteAllText($keymapPath, $updatedKeymap, [Text.UTF8Encoding]::new($false))
+    }
+    return ($previewersChanged -or $initChanged -or $keymapsChanged)
+}
