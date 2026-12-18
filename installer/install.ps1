@@ -1162,6 +1162,24 @@ function Update-PDYaziMenu {
         [IO.Directory]::CreateDirectory((Split-Path -Parent $pluginDestination)) | Out-Null
         Copy-Item -LiteralPath $pluginSource -Destination $pluginDestination -Recurse
     }
+    $fzfPluginSource = Join-Path $templateRoot 'plugins\fzf.yazi'
+    $fzfPluginMainSource = Join-Path $fzfPluginSource 'main.lua'
+    $fzfPluginDestination = Join-Path $configYazi 'plugins\fzf.yazi'
+    $fzfPluginMainDestination = Join-Path $fzfPluginDestination 'main.lua'
+    if (-not (Test-Path -LiteralPath $fzfPluginMainSource -PathType Leaf)) {
+        throw "The Yazi fzf plugin is missing: $fzfPluginMainSource"
+    }
+    if (-not (Test-Path -LiteralPath $fzfPluginDestination)) {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $fzfPluginDestination)) | Out-Null
+        Copy-Item -LiteralPath $fzfPluginSource -Destination $fzfPluginDestination -Recurse
+    } else {
+        $fzfPluginDestinationItem = Get-Item -LiteralPath $fzfPluginDestination -Force
+        if ($fzfPluginDestinationItem.PSIsContainer -and
+            -not ($fzfPluginDestinationItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+            -not (Test-Path -LiteralPath $fzfPluginMainDestination)) {
+            [IO.File]::Copy($fzfPluginMainSource, $fzfPluginMainDestination)
+        }
+    }
     [void](Ensure-PDYaziCopyBashPathBinding -KeymapPath (Join-Path $configYazi 'keymap.toml'))
     $availableOpeners = @(Get-PDYaziAvailableOpeners -PlaygroundRoot $PlaygroundRoot -DevToolsRoot $DevToolsRoot)
     $configPath = Join-Path $configYazi 'yazi.toml'

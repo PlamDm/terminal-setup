@@ -10,6 +10,7 @@ $StartMenuDirectory = Join-Path $base 'start-menu'
 $userHome = Join-Path $DevToolsRoot $env:USERNAME
 $wezterm = Join-Path $PlaygroundRoot 'install\wezterm\test\wezterm.exe'
 $weztermGui = Join-Path $PlaygroundRoot 'install\wezterm\test\wezterm-gui.exe'
+$fzf = Join-Path $PlaygroundRoot 'install\fzf\v0.75.0\fzf.exe'
 $launcher = Join-Path $PlaygroundRoot 'bin\wezterm\wezterm-dt.cmd'
 $legacyLauncher = Join-Path $PlaygroundRoot 'bin\wezterm-dt.cmd'
 function Assert([bool] $Condition, [string] $Message) {
@@ -25,6 +26,7 @@ try {
     Assert (-not (Test-Path -LiteralPath $launcher)) 'Noninteractive setup created a launcher without a selected d_t root.'
     foreach ($directory in @(
         (Split-Path -Parent $wezterm),
+        (Split-Path -Parent $fzf),
         (Join-Path $PlaygroundRoot 'state'),
         (Join-Path $PlaygroundRoot 'config\path'),
         (Join-Path $PlaygroundRoot 'config\bash'),
@@ -37,9 +39,10 @@ try {
     }
     [IO.File]::WriteAllText($wezterm, '')
     [IO.File]::WriteAllText($weztermGui, '')
+    [IO.File]::WriteAllText($fzf, '')
     [IO.File]::WriteAllText((Join-Path $PlaygroundRoot 'config\wezterm\wezterm.lua'), 'return {}')
     [IO.File]::WriteAllText((Join-Path $PlaygroundRoot 'state\windows-commands.tsv'),
-        "wezterm`tinstall\wezterm\test\wezterm.exe`n")
+        "wezterm`tinstall\wezterm\test\wezterm.exe`nfzf`tinstall\fzf\v0.75.0\fzf.exe`n")
     [IO.File]::WriteAllText(
         (Join-Path $DevToolsRoot 'bin\MSYS2Portable\App\msys64\usr\bin\bash.exe'), ''
     )
@@ -110,6 +113,11 @@ try {
         $weztermContent.Contains("table.concat(managed_bin_paths, ';')") -and
         $weztermContent.Contains("'fzf'") -and $weztermContent.Contains("'rustifiedgit'")) `
         'The d_t WezTerm profile does not add the managed fzf and RustifiedGit command directories to PATH.'
+    Assert ($weztermContent.Contains("io.open(root .. '/state/windows-commands.tsv', 'r')") -and
+        $weztermContent.Contains("read_managed_executable_directory('fzf')") -and
+        $weztermContent.Contains("local fzf_executable_path = fzf_directory and (fzf_directory .. ';') or ''") -and
+        $weztermContent.Contains('  fzf_executable_path ..')) `
+        'The d_t WezTerm profile does not add the native fzf executable directory to PATH.'
     $defaultWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'wezterm.lua'))
     $templateWeztermConfig = [IO.File]::ReadAllText((Join-Path $repository 'templates\wezterm\wezterm.lua'))
     Assert ($defaultWeztermConfig.Contains('config.enable_kitty_graphics = false')) 'The installer default does not disable Kitty graphics.'

@@ -138,8 +138,10 @@ function Get-PDYaziAvailableOpeners {
         [void]$available.Add('renesas_flash_programmer')
     }
 
-    if (Test-PDYaziExecutableAvailable -CommandNames @('fzf.exe', 'fzf') `
-        -Paths @((Join-Path $binDirectory 'fzf\fzf.cmd'))) {
+    $fzfPlugin = Join-Path $configYazi 'plugins\fzf.yazi\main.lua'
+    if ((Test-Path -LiteralPath $fzfPlugin -PathType Leaf) -and
+        (Test-PDYaziExecutableAvailable -CommandNames @('fzf.exe', 'fzf') `
+            -Paths @((Join-Path $binDirectory 'fzf\fzf.cmd')))) {
         [void]$available.Add('fzf_search')
     }
 

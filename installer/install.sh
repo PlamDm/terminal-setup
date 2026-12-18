@@ -585,7 +585,7 @@ if pd_selected yazi; then
       cp "$PD_DIR/templates/yazi/scripts/$pd_yazi_script" "$pd_yazi_script_destination"
     fi
   done
-  for pd_yazi_plugin in compare-menu.yazi copy-bash-path.yazi; do
+  for pd_yazi_plugin in compare-menu.yazi copy-bash-path.yazi fzf.yazi; do
     pd_yazi_plugin_source="$PD_DIR/templates/yazi/plugins/$pd_yazi_plugin"
     pd_yazi_plugin_destination="$PD_ROOT/config/yazi/plugins/$pd_yazi_plugin"
     if [ ! -e "$pd_yazi_plugin_destination" ] && [ ! -L "$pd_yazi_plugin_destination" ]; then
@@ -593,6 +593,12 @@ if pd_selected yazi; then
       cp -R "$pd_yazi_plugin_source" "$pd_yazi_plugin_destination"
     fi
   done
+  pd_yazi_fzf_plugin_destination="$PD_ROOT/config/yazi/plugins/fzf.yazi"
+  pd_yazi_fzf_plugin_main="$pd_yazi_fzf_plugin_destination/main.lua"
+  if [ -d "$pd_yazi_fzf_plugin_destination" ] && [ ! -L "$pd_yazi_fzf_plugin_destination" ] &&
+    [ ! -e "$pd_yazi_fzf_plugin_main" ] && [ ! -L "$pd_yazi_fzf_plugin_main" ]; then
+    cp "$PD_DIR/templates/yazi/plugins/fzf.yazi/main.lua" "$pd_yazi_fzf_plugin_main"
+  fi
   pd_yazi_keymap="$PD_ROOT/config/yazi/keymap.toml"
   if ! grep -Fq 'run = "plugin copy-bash-path"' "$pd_yazi_keymap"; then
     if grep -Eq '^[[:space:]]*on[[:space:]]*=[[:space:]]*\[[[:space:]]*"c"[[:space:]]*,[[:space:]]*"b"[[:space:]]*\][[:space:]]*$' "$pd_yazi_keymap"; then
